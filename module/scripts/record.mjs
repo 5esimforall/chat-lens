@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Message records: the observable facts of one chat message, derived without touching the DOM.
  *
@@ -6,38 +7,19 @@
  * or any object exposing the same fields, so the rules are testable outside Foundry.
  */
 
-/**
- * @typedef {object} RecordEnvironment
- * @property {string} systemId                 Active game system id; its `messageType` flag marks usage cards.
- * @property {(id: string) => ({name: string}|undefined)} user  Resolve a user id.
- * @property {string[]} gmIds                  Every user with GM permissions, the core "GM" whisper group.
- * @property {(html: string) => string} textOf  Plain text of an HTML fragment.
- * @property {string} unknownUser              Label for an author that no longer exists.
- */
+/** @typedef {import('../../types/chat-lens.d.ts').MessageAudience} MessageAudience */
+/** @typedef {import('../../types/chat-lens.d.ts').MessageKind} MessageKind */
+/** @typedef {import('../../types/chat-lens.d.ts').MessageRecord} MessageRecord */
+/** @typedef {import('../../types/chat-lens.d.ts').MessageStyle} MessageStyle */
+/** @typedef {import('../../types/chat-lens.d.ts').RawChatMessage} RawChatMessage */
+/** @typedef {import('../../types/chat-lens.d.ts').RecordEnvironment} RecordEnvironment */
 
-/**
- * @typedef {object} MessageRecord
- * @property {string} id
- * @property {number} timestamp
- * @property {"chat"|"roll"|"usage"|"notice"} kind
- * @property {string} style                     Core chat style name: other, ooc, ic, or emote.
- * @property {string} alias                     Name the message is displayed under.
- * @property {{id: string|null, name: string}} author
- * @property {{actor: string|null, token: string|null, scene: string|null, alias: string|null}} speaker
- * @property {string|null} actorName
- * @property {{mode: string, recipients: {id: string, name: string|null}[]}} audience
- * @property {boolean} contentVisible           Whether the current user may read the content and roll results.
- * @property {{formula: string, total: number|null}[]} rolls
- * @property {string[]} flagScopes             Namespaces that wrote flags, core first.
- * @property {string} text                     Normalized plain text of flavor and content.
- * @property {string|null} signature           Identity of a notice for merging repeats; null for other kinds.
- * @property {string} haystack                 Lowercased search text.
- */
-
+/** @type {readonly MessageStyle[]} */
 const STYLE_NAMES = ["other", "ooc", "ic", "emote"];
 const USAGE_MESSAGE_TYPE = "usage";
 
 /** Collapse whitespace so markup layout does not distinguish otherwise identical text. */
+/** @param {unknown} text @returns {string} */
 export function normalizeText(text) {
   return String(text ?? "").replace(/\s+/g, " ").trim();
 }
@@ -48,6 +30,9 @@ export function normalizeText(text) {
  * A message without a character speaker that names its own speaker, different from its author,
  * was posted on behalf of something else (typically a module) and counts as a notice; so does a
  * message whose author no longer exists.
+ * @param {RawChatMessage} message
+ * @param {{ systemId: string, hasCharacter: boolean, authorName: string | null }} context
+ * @returns {MessageKind}
  */
 export function classify(message, {systemId, hasCharacter, authorName}) {
   if (message.flags?.[systemId]?.messageType === USAGE_MESSAGE_TYPE) return "usage";
@@ -63,6 +48,10 @@ export function classify(message, {systemId, hasCharacter, authorName}) {
  * Determine who can read a message.
  * "gm" means the message is addressed to the GM group: every GM receives it and nobody else does,
  * as with GM rolls and module warnings. A whisper to one particular GM stays a named whisper.
+ * @param {RawChatMessage} message
+ * @param {string | null} authorId
+ * @param {RecordEnvironment} env
+ * @returns {MessageAudience}
  */
 export function audienceOf(message, authorId, env) {
   const ids = [...new Set((message.whisper ?? []).filter(Boolean))];
@@ -77,7 +66,7 @@ export function audienceOf(message, authorId, env) {
 
 /**
  * Build the record for one message.
- * @param {object} message
+ * @param {RawChatMessage} message
  * @param {RecordEnvironment} env
  * @returns {MessageRecord}
  */
@@ -96,7 +85,7 @@ export function describeMessage(message, env) {
   const actorName = hasCharacter ? (message.speakerActor?.name ?? null) : null;
   const flagScopes = Object.keys(message.flags ?? {}).sort((a, b) => (a === "core" ? -1 : b === "core" ? 1 : a.localeCompare(b)));
   const rolls = contentVisible
-    ? (message.rolls ?? []).map(roll => ({formula: String(roll.formula ?? ""), total: Number.isFinite(roll.total) ? roll.total : null}))
+    ? (message.rolls ?? []).map(roll => ({formula: String(roll.formula ?? ""), total: typeof roll.total === "number" && Number.isFinite(roll.total) ? roll.total : null}))
     : [];
   const haystack = [alias, author.name, actorName, ...audience.recipients.map(r => r.name), text]
     .filter(Boolean).join("\n").toLowerCase();
@@ -104,7 +93,7 @@ export function describeMessage(message, env) {
     id: message.id,
     timestamp: Number(message.timestamp) || 0,
     kind,
-    style: STYLE_NAMES[message.style] ?? "other",
+    style: STYLE_NAMES[/** @type {number} */ (message.style)] ?? "other",
     alias,
     author: {id: author.id, name: author.name ?? env.unknownUser},
     speaker: {actor: speaker.actor ?? null, token: speaker.token ?? null, scene: speaker.scene ?? null, alias: speaker.alias ?? null},

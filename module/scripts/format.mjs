@@ -1,9 +1,15 @@
+// @ts-check
 /**
  * Absolute time labels for the log. Foundry language codes such as "cn" are not BCP 47
  * locales, so they map to the locale whose calendar conventions they translate.
  */
+/** @type {Record<string, string>} */
 const LOCALE_ALIASES = {cn: "zh-CN", zh: "zh-CN", "zh-Hans": "zh-CN"};
 
+/**
+ * @param {string} lang
+ * @returns {string | undefined}
+ */
 export function localeFor(lang) {
   const candidate = LOCALE_ALIASES[lang] ?? lang;
   try {
@@ -13,11 +19,12 @@ export function localeFor(lang) {
   }
 }
 
+/** @param {number} value */
 const pad = value => String(value).padStart(2, "0");
 
 /**
  * @param {string} lang  Foundry language code.
- * @returns {{clock: (ts: number) => string, full: (ts: number) => string, section: (ts: number) => string, day: (ts: number) => string, iso: (ts: number) => string}}
+ * @returns {import('../../types/chat-lens.d.ts').ChatClock}
  */
 export function createClock(lang) {
   const locale = localeFor(lang);

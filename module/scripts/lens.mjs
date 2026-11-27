@@ -1,26 +1,16 @@
+// @ts-check
 /**
  * The lens: which records the current view shows, how repeated notices merge, and the counts
  * that tell the user what the view leaves out. Pure functions over ordered records.
  */
 import {KINDS, SECTION_GAP_MS} from "./constants.mjs";
 
-/**
- * @typedef {object} LensState
- * @property {Set<string>} kinds       Kinds to show; empty means every kind.
- * @property {string} query            Whitespace-separated terms; every term must match.
- * @property {boolean} privateOnly     Show only messages that are not public.
- * @property {boolean} merge           Merge repeated notices into their latest occurrence.
- * @property {Set<string>} expanded    Notice signatures whose repeats the user expanded.
- */
-
-/**
- * @typedef {object} RepeatGroup
- * @property {string} signature
- * @property {string[]} ids            Occurrence ids, oldest first.
- * @property {number} first            Timestamp of the first occurrence.
- * @property {number} last             Timestamp of the latest occurrence.
- * @property {string} latestId
- */
+/** @typedef {import('../../types/chat-lens.d.ts').LensEntry} LensEntry */
+/** @typedef {import('../../types/chat-lens.d.ts').LensModel} LensModel */
+/** @typedef {import('../../types/chat-lens.d.ts').LensState} LensState */
+/** @typedef {import('../../types/chat-lens.d.ts').MessageKind} MessageKind */
+/** @typedef {import('../../types/chat-lens.d.ts').MessageRecord} MessageRecord */
+/** @typedef {import('../../types/chat-lens.d.ts').RepeatGroup} RepeatGroup */
 
 /** @returns {LensState} */
 export function createLensState() {
@@ -28,20 +18,23 @@ export function createLensState() {
 }
 
 /** Whether the state narrows the log beyond merging repeats. */
+/** @param {LensState} state @returns {boolean} */
 export function isFiltering(state) {
   return Boolean(state.kinds.size || queryTerms(state.query).length || state.privateOnly);
 }
 
+/** @param {unknown} query @returns {string[]} */
 export function queryTerms(query) {
   return String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 }
 
 /**
  * Group notices by signature across all records, regardless of filters.
- * @param {import("./record.mjs").MessageRecord[]} records  Oldest first.
+ * @param {MessageRecord[]} records  Oldest first.
  * @returns {Map<string, RepeatGroup>}
  */
 export function groupRepeats(records) {
+  /** @type {Map<string, RepeatGroup>} */
   const groups = new Map();
   for (const record of records) {
     if (!record.signature) continue;
@@ -63,12 +56,14 @@ export function groupRepeats(records) {
  * filter itself, so a chip shows how many messages selecting it would reveal.
  * Repeats merge within the records that pass the filters, so a group never points at a hidden record.
  *
- * @param {import("./record.mjs").MessageRecord[]} records  Oldest first.
+ * @param {MessageRecord[]} records  Oldest first.
  * @param {LensState} state
+ * @returns {LensModel}
  */
 export function applyLens(records, state) {
   const terms = queryTerms(state.query);
   const counts = Object.fromEntries([["all", 0], ...KINDS.map(kind => [kind, 0])]);
+  /** @type {MessageRecord[]} */
   const matched = [];
   for (const record of records) {
     if (state.privateOnly && (record.audience.mode === "public")) continue;
@@ -80,14 +75,14 @@ export function applyLens(records, state) {
   }
 
   const groups = groupRepeats(matched);
-  /** @type {Map<string, {shown: boolean, group: RepeatGroup|null, collapsed: boolean}>} */
+  /** @type {Map<string, LensEntry>} */
   const entries = new Map();
   let merged = 0;
   for (const record of matched) {
     const candidate = record.signature ? groups.get(record.signature) : null;
     const group = candidate && (candidate.ids.length > 1) ? candidate : null;
     const collapsed = Boolean(group && state.merge && !state.expanded.has(group.signature));
-    const shown = !collapsed || (group.latestId === record.id);
+    const shown = !collapsed || (group?.latestId === record.id);
     if (!shown) merged++;
     entries.set(record.id, {shown, group, collapsed});
   }
@@ -99,10 +94,13 @@ export function applyLens(records, state) {
  * or a pause of at least `gap` milliseconds.
  * @param {{id: string, timestamp: number}[]} shown  Shown records in display order.
  * @param {(timestamp: number) => string} dayOf     Local calendar day key.
+ * @param {number} [gap]
  * @returns {Set<string>}
  */
 export function sectionStarts(shown, dayOf, gap = SECTION_GAP_MS) {
+  /** @type {Set<string>} */
   const starts = new Set();
+  /** @type {{id: string, timestamp: number} | null} */
   let previous = null;
   for (const record of shown) {
     if (!previous || (dayOf(record.timestamp) !== dayOf(previous.timestamp)) || (record.timestamp - previous.timestamp >= gap)) {
@@ -114,6 +112,10 @@ export function sectionStarts(shown, dayOf, gap = SECTION_GAP_MS) {
 }
 
 /** Toggle one kind: isolating it from "all", adding or removing it otherwise. */
+/**
+ * @param {LensState} state
+ * @param {MessageKind | "all"} kind
+ */
 export function toggleKind(state, kind) {
   if (kind === "all") state.kinds.clear();
   else if (state.kinds.has(kind)) state.kinds.delete(kind);
@@ -121,6 +123,7 @@ export function toggleKind(state, kind) {
   if (state.kinds.size === KINDS.length) state.kinds.clear();
 }
 
+/** @param {LensState} state */
 export function resetFilters(state) {
   state.kinds.clear();
   state.query = "";

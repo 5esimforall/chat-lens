@@ -1,0 +1,253 @@
+/* ---------------------------------------- */
+/*  Filter bar                              */
+/* ---------------------------------------- */
+
+.chat-lens-bar {
+  --chat-lens-accent: var(--color-warm-1, #ff6400);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px 4px;
+  border-bottom: 1px solid var(--color-light-6, rgba(255, 255, 255, 0.12));
+  font-size: var(--font-size-12, 12px);
+  /* The interface layer passes pointer events through unless a region opts in, as the chat scroll does. */
+  pointer-events: auto;
+}
+
+.chat-lens-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.chat-lens-bar button {
+  min-height: 0;
+  margin: 0;
+  font-size: inherit;
+  line-height: 1.2;
+}
+
+.chat-lens-chip {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: auto;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--color-light-6, rgba(255, 255, 255, 0.15));
+  border-radius: 12px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.chat-lens-chip-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.chat-lens-chip.empty:not([aria-pressed="true"]) {
+  opacity: 0.45;
+}
+
+.chat-lens-chip[aria-pressed="true"],
+.chat-lens-toggle[aria-pressed="true"] {
+  border-color: var(--chat-lens-accent);
+  background: color-mix(in srgb, var(--chat-lens-accent) 22%, transparent);
+  color: var(--color-text-primary);
+}
+
+.chat-lens-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-lens-search {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+}
+
+.chat-lens-toggle {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--color-light-6, rgba(255, 255, 255, 0.15));
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.chat-lens-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 18px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-11, 11px);
+}
+
+.chat-lens-summary {
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-lens-bar.filtering .chat-lens-summary {
+  color: var(--chat-lens-accent);
+}
+
+.chat-lens-command {
+  width: auto;
+  height: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text-hyperlink, var(--chat-lens-accent));
+  text-decoration: underline;
+  cursor: var(--cursor-pointer, pointer);
+}
+
+.chat-lens-command:disabled {
+  opacity: 0.6;
+  text-decoration: none;
+}
+
+/* ---------------------------------------- */
+/*  Message cards                           */
+/* ---------------------------------------- */
+
+.chat-log > .message[data-chat-lens-hidden] {
+  display: none !important;
+}
+
+.chat-scroll .chat-log > .message[data-chat-lens-section] {
+  position: relative;
+  margin-top: 26px;
+  overflow: visible;
+}
+
+.chat-scroll .chat-log > .message > .chat-lens-section {
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  bottom: calc(100% + 6px);
+  padding-top: 4px;
+  border-top: 1px solid var(--color-light-5, rgba(255, 255, 255, 0.25));
+  color: var(--color-light-3, #d0cdc6);
+  font-size: var(--font-size-11, 11px);
+  letter-spacing: 0.03em;
+  text-align: center;
+  pointer-events: none;
+}
+
+.chat-lens-meta {
+  --chat-lens-tint: #6f6a60;
+  /* Stack above card backgrounds such as the dnd5e texture, which covers the card with ::before. */
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  margin: 2px 0 4px;
+  font-family: var(--font-body, inherit);
+  font-size: var(--font-size-11, 11px);
+  line-height: 1.4;
+  color: var(--color-text-secondary, #5c5a55);
+}
+
+.chat-lens-kind,
+.chat-lens-audience,
+.chat-lens-repeat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding: 0 5px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.chat-lens-kind {
+  background: color-mix(in srgb, var(--chat-lens-tint) 16%, transparent);
+  color: color-mix(in srgb, var(--chat-lens-tint) 85%, black);
+  font-weight: 600;
+}
+
+.chat-lens-kind[data-kind="chat"] { --chat-lens-tint: #3f6fb0; }
+.chat-lens-kind[data-kind="roll"] { --chat-lens-tint: #7451b3; }
+.chat-lens-kind[data-kind="usage"] { --chat-lens-tint: #a8691c; }
+.chat-lens-kind[data-kind="notice"] { --chat-lens-tint: #6f6a60; }
+
+.chat-lens-audience[data-audience="public"] {
+  padding: 0 2px;
+  opacity: 0.55;
+}
+
+.chat-lens-audience:not([data-audience="public"]) {
+  border: 1px solid color-mix(in srgb, #b3302b 55%, transparent);
+  color: #9c2a25;
+  font-weight: 600;
+}
+
+.chat-lens-audience > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-lens-meta .chat-lens-repeat {
+  flex: none;
+  width: auto;
+  height: auto;
+  border: 1px solid color-mix(in srgb, var(--chat-lens-tint) 50%, transparent);
+  background: color-mix(in srgb, var(--chat-lens-tint) 10%, transparent);
+  color: inherit;
+  font-size: inherit;
+  font-weight: 700;
+  line-height: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: var(--cursor-pointer, pointer);
+}
+
+.chat-lens-meta .chat-lens-repeat[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--chat-lens-tint) 28%, transparent);
+}
+
+.chat-lens-time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Notification cards are transient alerts; keep their meta line to kind and audience. */
+#chat-notifications .chat-lens-time,
+#chat-notifications .chat-lens-repeat {
+  display: none;
+}
+
+/* ---------------------------------------- */
+/*  Details dialog                          */
+/* ---------------------------------------- */
+
+.chat-lens-details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.chat-lens-details dt {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.chat-lens-details dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

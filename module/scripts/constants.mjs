@@ -1,0 +1,26 @@
+export const MODULE_ID = "chat-lens";
+
+/** Message kinds, in the order the filter bar presents them. */
+export const KINDS = Object.freeze(["chat", "roll", "usage", "notice"]);
+
+/** Who can read a message: public, GMs only, blind GM roll, the author only, or named recipients. */
+export const AUDIENCES = Object.freeze(["public", "gm", "blind", "self", "whisper"]);
+
+/** A pause at least this long between two shown messages starts a new section of the log. */
+export const SECTION_GAP_MS = 2 * 60 * 60 * 1000;
+
+export const KIND_ICONS = Object.freeze({
+  chat: "fa-solid fa-comment",
+  roll: "fa-solid fa-dice-d20",
+  usage: "fa-solid fa-wand-sparkles",
+  notice: "fa-solid fa-circle-info"
+});
+
+/** Audience icons follow the core roll-privacy buttons where a counterpart exists. */
+export const AUDIENCE_ICONS = Object.freeze({
+  public: "fa-solid fa-globe",
+  gm: "fa-solid fa-user-secret",
+  blind: "fa-solid fa-eye-slash",
+  self: "fa-solid fa-user",
+  whisper: "fa-solid fa-envelope"
+});

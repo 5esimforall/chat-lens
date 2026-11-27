@@ -1,0 +1,13 @@
+{
+  "name": "chat-lens",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check": "node tools/check-lang.mjs && node tools/check-syntax.mjs",
+    "package": "node tools/package.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}

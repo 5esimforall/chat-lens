@@ -1,0 +1,128 @@
+/**
+ * The lens: which records the current view shows, how repeated notices merge, and the counts
+ * that tell the user what the view leaves out. Pure functions over ordered records.
+ */
+import {KINDS, SECTION_GAP_MS} from "./constants.mjs";
+
+/**
+ * @typedef {object} LensState
+ * @property {Set<string>} kinds       Kinds to show; empty means every kind.
+ * @property {string} query            Whitespace-separated terms; every term must match.
+ * @property {boolean} privateOnly     Show only messages that are not public.
+ * @property {boolean} merge           Merge repeated notices into their latest occurrence.
+ * @property {Set<string>} expanded    Notice signatures whose repeats the user expanded.
+ */
+
+/**
+ * @typedef {object} RepeatGroup
+ * @property {string} signature
+ * @property {string[]} ids            Occurrence ids, oldest first.
+ * @property {number} first            Timestamp of the first occurrence.
+ * @property {number} last             Timestamp of the latest occurrence.
+ * @property {string} latestId
+ */
+
+/** @returns {LensState} */
+export function createLensState() {
+  return {kinds: new Set(), query: "", privateOnly: false, merge: true, expanded: new Set()};
+}
+
+/** Whether the state narrows the log beyond merging repeats. */
+export function isFiltering(state) {
+  return Boolean(state.kinds.size || queryTerms(state.query).length || state.privateOnly);
+}
+
+export function queryTerms(query) {
+  return String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Group notices by signature across all records, regardless of filters.
+ * @param {import("./record.mjs").MessageRecord[]} records  Oldest first.
+ * @returns {Map<string, RepeatGroup>}
+ */
+export function groupRepeats(records) {
+  const groups = new Map();
+  for (const record of records) {
+    if (!record.signature) continue;
+    let group = groups.get(record.signature);
+    if (!group) groups.set(record.signature, group = {signature: record.signature, ids: [], first: record.timestamp, last: record.timestamp, latestId: record.id});
+    group.ids.push(record.id);
+    group.first = Math.min(group.first, record.timestamp);
+    if (record.timestamp >= group.last) {
+      group.last = record.timestamp;
+      group.latestId = record.id;
+    }
+  }
+  return groups;
+}
+
+/**
+ * Apply the lens state to records.
+ * Kind counts are faceted: each count reflects the query and privacy filters but not the kind
+ * filter itself, so a chip shows how many messages selecting it would reveal.
+ * Repeats merge within the records that pass the filters, so a group never points at a hidden record.
+ *
+ * @param {import("./record.mjs").MessageRecord[]} records  Oldest first.
+ * @param {LensState} state
+ */
+export function applyLens(records, state) {
+  const terms = queryTerms(state.query);
+  const counts = Object.fromEntries([["all", 0], ...KINDS.map(kind => [kind, 0])]);
+  const matched = [];
+  for (const record of records) {
+    if (state.privateOnly && (record.audience.mode === "public")) continue;
+    if (!terms.every(term => record.haystack.includes(term))) continue;
+    counts.all++;
+    counts[record.kind] = (counts[record.kind] ?? 0) + 1;
+    if (state.kinds.size && !state.kinds.has(record.kind)) continue;
+    matched.push(record);
+  }
+
+  const groups = groupRepeats(matched);
+  /** @type {Map<string, {shown: boolean, group: RepeatGroup|null, collapsed: boolean}>} */
+  const entries = new Map();
+  let merged = 0;
+  for (const record of matched) {
+    const candidate = record.signature ? groups.get(record.signature) : null;
+    const group = candidate && (candidate.ids.length > 1) ? candidate : null;
+    const collapsed = Boolean(group && state.merge && !state.expanded.has(group.signature));
+    const shown = !collapsed || (group.latestId === record.id);
+    if (!shown) merged++;
+    entries.set(record.id, {shown, group, collapsed});
+  }
+  return {entries, counts, total: records.length, matched: matched.length, shown: matched.length - merged, merged};
+}
+
+/**
+ * Find where a new section of the log begins: the first shown message, a change of local day,
+ * or a pause of at least `gap` milliseconds.
+ * @param {{id: string, timestamp: number}[]} shown  Shown records in display order.
+ * @param {(timestamp: number) => string} dayOf     Local calendar day key.
+ * @returns {Set<string>}
+ */
+export function sectionStarts(shown, dayOf, gap = SECTION_GAP_MS) {
+  const starts = new Set();
+  let previous = null;
+  for (const record of shown) {
+    if (!previous || (dayOf(record.timestamp) !== dayOf(previous.timestamp)) || (record.timestamp - previous.timestamp >= gap)) {
+      starts.add(record.id);
+    }
+    previous = record;
+  }
+  return starts;
+}
+
+/** Toggle one kind: isolating it from "all", adding or removing it otherwise. */
+export function toggleKind(state, kind) {
+  if (kind === "all") state.kinds.clear();
+  else if (state.kinds.has(kind)) state.kinds.delete(kind);
+  else state.kinds.add(kind);
+  if (state.kinds.size === KINDS.length) state.kinds.clear();
+}
+
+export function resetFilters(state) {
+  state.kinds.clear();
+  state.query = "";
+  state.privateOnly = false;
+}

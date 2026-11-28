@@ -1,5 +1,5 @@
 import {readFileSync, readdirSync} from "node:fs";
-import {AUDIENCES, KINDS} from "../module/scripts/constants.mjs";
+import {AUDIENCES, AUDIENCE_FILTERS, KINDS} from "../module/scripts/constants.mjs";
 
 const root = new URL("../", import.meta.url);
 const read = path => JSON.parse(readFileSync(new URL(path, root), "utf8"));
@@ -8,8 +8,9 @@ const scripts = new URL("module/scripts/", root);
 // Keys built from a prefix and a domain value, e.g. `CHATLENS.Kind.${record.kind}`.
 const DYNAMIC = {
   "CHATLENS.Kind.": KINDS,
-  "CHATLENS.Filter.": ["all", ...KINDS],
+  "CHATLENS.Filter.": KINDS,
   "CHATLENS.Audience.": AUDIENCES,
+  "CHATLENS.AudienceFilter.": AUDIENCE_FILTERS,
   "CHATLENS.Style.": ["other", "ooc", "ic", "emote"]
 };
 

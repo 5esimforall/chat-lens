@@ -31,7 +31,8 @@ function viewContext() {
   return context ??= {
     t: (key, data) => (data ? game.i18n.format(key, data) : game.i18n.localize(key)),
     clock: createClock(game.i18n.lang),
-    batchSize: () => CONFIG.ChatMessage.batchSize
+    batchSize: () => CONFIG.ChatMessage.batchSize,
+    onOpenDetails: messageId => openDetails(lens, messageId, viewContext())
   };
 }
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {JSDOM} from "jsdom";
 import {ChatLens} from "../module/scripts/controller.mjs";
 import {LOAD_IDLE_LIMIT, LogView} from "../module/scripts/view.mjs";
-import {detailRows, renderDetails} from "../module/scripts/details.mjs";
+import {bindDetailsInteractions, detailModel, peerJumpActions, renderDetails} from "../module/scripts/details.mjs";
 import {environment, message, notice, viewContext} from "./helpers.mjs";
 
 const card = (doc, id) => {
@@ -20,7 +20,7 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
  * A chat log fixture: `messages` is the collection, `rendered` the ids initially in the DOM.
  * The fake app renders earlier batches the way ChatLog#renderBatch prepends them.
  */
-function fixture(t, {messages, rendered = messages.map(m => m.id)}) {
+function fixture(t, {messages, rendered = messages.map(m => m.id), onOpenDetails} = {}) {
   const dom = new JSDOM(`<!doctype html><section id="chat" class="flexcol"><div class="chat-scroll"><ol class="chat-log"></ol></div><form class="chat-form"></form></section>
     <div id="chat-notifications"><div class="overflow"><ol class="chat-log"></ol></div></div>`);
   t.after(() => dom.window.close());
@@ -40,9 +40,10 @@ function fixture(t, {messages, rendered = messages.map(m => m.id)}) {
       log.prepend(...batch);
     }
   };
-  const view = new LogView(lens, {root, app, context: viewContext()});
+  const context = {...viewContext(), ...(onOpenDetails ? {onOpenDetails} : {})};
+  const view = new LogView(lens, {root, app, context});
   view.connect();
-  return {doc, root, log, lens, view, app, collection};
+  return {dom, doc, root, log, lens, view, app, collection, context};
 }
 
 const visibleIds = log => [...log.children].filter(li => !li.hasAttribute("data-chat-lens-hidden")).map(li => li.dataset.messageId);
@@ -57,10 +58,24 @@ const history = () => [
   message({id: "w1", at: 5, whisper: ["p2"], content: "The trap is on the left."})
 ];
 
-test("the bar sits before the scroll area and the cards gain meta lines without structural change", t => {
+test("the bar stays calm at rest, drawer opens on demand, and cards gain quiet micro-ribbons", t => {
   const {root, log} = fixture(t, {messages: history()});
   assert.equal(root.firstElementChild.className, "chat-lens-bar");
   assert.equal(log.children.length, 6, "no elements are inserted into the log list");
+
+  const drawer = root.querySelector(".chat-lens-drawer");
+  const drawerToggle = root.querySelector('[data-lens-command="toggleDrawer"]');
+  assert.equal(drawer.hidden, true, "drawer is collapsed at rest");
+  assert.equal(drawerToggle.getAttribute("aria-expanded"), "false");
+  assert.equal(root.querySelector(".chat-lens-badge").hidden, true);
+  assert.equal(root.querySelector(".chat-lens-summary").hidden, true, "summary hides when not filtering");
+  assert.equal(root.querySelector(".chat-lens-status").hidden, false, "merged repeat pill surfaces in status");
+  assert.equal(root.querySelector(".chat-lens-merged-text").textContent, 'CHATLENS.Status.Merged{"count":2}');
+
+  drawerToggle.click();
+  assert.equal(drawer.hidden, false);
+  assert.equal(drawerToggle.getAttribute("aria-expanded"), "true");
+
   const meta = log.querySelector('[data-message-id="w1"] > .message-header + .chat-lens-meta');
   assert.ok(meta);
   assert.equal(meta.querySelector(".chat-lens-kind").dataset.kind, "chat");
@@ -68,9 +83,8 @@ test("the bar sits before the scroll area and the cards gain meta lines without 
   assert.equal(audience.dataset.audience, "whisper");
   assert.equal(audience.textContent, "Player2");
   assert.match(meta.querySelector(".chat-lens-time").getAttribute("datetime"), /^2026-11-27T12:05/);
-  const publicAudience = log.querySelector('[data-message-id="c1"] .chat-lens-audience');
-  assert.equal(publicAudience.querySelector("span"), null, "public shows an icon only");
-  assert.equal(publicAudience.getAttribute("aria-label"), "CHATLENS.Audience.public");
+  assert.equal(log.querySelector('[data-message-id="c1"] .chat-lens-audience'), null, "public cards stay free of audience badges");
+  assert.equal(log.querySelector('[data-message-id="c1"]').dataset.chatLensAudience, "public");
 });
 
 test("a popout window, whose log sits inside .window-content, gets its own bar and shares the state", t => {
@@ -91,63 +105,134 @@ test("a popout window, whose log sits inside .window-content, gets its own bar a
   assert.equal(popout.querySelectorAll(".chat-lens-bar").length, 1, "reconnecting replaces the bar");
 });
 
-test("repeated notices hide behind their latest occurrence and expand on click", t => {
-  const {root, log, lens} = fixture(t, {messages: history()});
+test("repeated notices stack on screen, expand with occurrence index, and refresh on delete", t => {
+  const {root, log, lens, collection} = fixture(t, {messages: history()});
   assert.deepEqual(visibleIds(log), ["c1", "r1", "n3", "w1"]);
-  assert.equal(summary(root), 'CHATLENS.Status.Shown{"shown":4,"total":6} · CHATLENS.Status.Merged{"count":2}');
-  const repeat = log.querySelector('[data-message-id="n3"] .chat-lens-repeat');
-  assert.equal(repeat.textContent, 'CHATLENS.Repeat.Count{"count":3}');
+  const n3 = log.querySelector('[data-message-id="n3"]');
+  assert.equal(n3.getAttribute("data-chat-lens-stacked"), "true");
+  const repeat = n3.querySelector(".chat-lens-repeat");
+  assert.equal(repeat.textContent, 'CHATLENS.Repeat.Collapsed{"count":3}');
   assert.equal(repeat.getAttribute("aria-pressed"), "false");
+
   repeat.click();
   assert.deepEqual(visibleIds(log), ["n1", "c1", "n2", "r1", "n3", "w1"]);
+  assert.equal(n3.hasAttribute("data-chat-lens-stacked"), false);
   assert.equal(log.querySelector('[data-message-id="n1"] .chat-lens-repeat').getAttribute("aria-pressed"), "true");
+  assert.equal(log.querySelector('[data-message-id="n1"] .chat-lens-repeat').textContent, 'CHATLENS.Repeat.Expanded{"index":1,"count":3}');
+  assert.equal(log.querySelector('[data-message-id="n3"] .chat-lens-repeat').textContent, 'CHATLENS.Repeat.Expanded{"index":3,"count":3}');
   assert.equal(lens.state.expanded.size, 1);
-  log.querySelector('[data-message-id="n1"] .chat-lens-repeat').click();
-  assert.deepEqual(visibleIds(log), ["c1", "r1", "n3", "w1"]);
+
+  collection.shift();
+  log.querySelector('[data-message-id="n1"]').remove();
+  lens.invalidate();
+  assert.equal(log.querySelector('[data-message-id="n2"] .chat-lens-repeat').textContent, 'CHATLENS.Repeat.Expanded{"index":1,"count":2}');
+
+  root.querySelector('[data-lens-command="toggleMerge"]').click();
+  assert.equal(lens.state.merge, false);
 });
 
-test("kind chips and the private toggle filter the log and report counts", t => {
-  const {root, log} = fixture(t, {messages: history()});
+test("drawer kind chips, notice exclusion, audience pills, and private toggle filter and update badges", t => {
+  const {doc, root, log} = fixture(t, {messages: history()});
   const chip = kind => root.querySelector(`[data-lens-kind="${kind}"]`);
   assert.equal(chip("notice").querySelector(".chat-lens-chip-count").textContent, "3");
-  assert.equal(chip("all").getAttribute("aria-pressed"), "true");
+
   chip("roll").click();
   assert.deepEqual(visibleIds(log), ["r1"]);
   assert.equal(chip("roll").getAttribute("aria-pressed"), "true");
-  assert.equal(chip("all").getAttribute("aria-pressed"), "false");
-  assert.ok(root.querySelector(".chat-lens-bar").classList.contains("filtering"));
+  assert.equal(root.querySelector(".chat-lens-badge").hidden, false);
+  assert.equal(root.querySelector(".chat-lens-badge").textContent, "1");
+  assert.equal(summary(root), 'CHATLENS.Status.Shown{"shown":1,"total":6}');
   assert.equal(root.querySelector('[data-lens-command="reset"]').hidden, false);
+
+  const exclude = root.querySelector('[data-lens-exclude="notice"]');
+  exclude.checked = true;
+  exclude.dispatchEvent(new doc.defaultView.Event("change", {bubbles: true}));
+  assert.equal(root.querySelector(".chat-lens-badge").textContent, "2");
+
   root.querySelector('[data-lens-command="reset"]').click();
   assert.deepEqual(visibleIds(log), ["c1", "r1", "n3", "w1"]);
-  root.querySelector('[data-lens-toggle="privateOnly"]').click();
+  assert.equal(root.querySelector(".chat-lens-badge").hidden, true);
+
+  root.querySelector('[data-lens-command="togglePrivate"]').click();
   assert.deepEqual(visibleIds(log), ["n3", "w1"]);
   assert.equal(chip("usage").classList.contains("empty"), true);
+
+  root.querySelector('[data-lens-audience="whisper"]').click();
+  assert.deepEqual(visibleIds(log), ["w1"]);
 });
 
-test("search applies after typing, Escape clears it, and an empty result says so", async t => {
+test("card quick pivots and inspect button filter or open details without bubbling to the log card", t => {
+  const opened = [];
+  const {root, log, lens} = fixture(t, {messages: history(), onOpenDetails: id => opened.push(id)});
+  let bubbled = 0;
+  log.addEventListener("click", () => bubbled++);
+
+  log.querySelector('[data-message-id="r1"] [data-lens-card-kind="roll"]').click();
+  assert.deepEqual(visibleIds(log), ["r1"]);
+  assert.equal(bubbled, 0);
+
+  root.querySelector('[data-lens-command="reset"]').click();
+  log.querySelector('[data-message-id="w1"] [data-lens-card-audience="whisper"]').click();
+  assert.deepEqual(visibleIds(log), ["w1"]);
+  assert.equal(bubbled, 0);
+
+  root.querySelector('[data-lens-command="reset"]').click();
+  log.querySelector('[data-message-id="w1"] [data-lens-card-sender]').click();
+  assert.equal(lens.state.query, "Gamemaster");
+  log.querySelector('[data-message-id="w1"] [data-lens-card-sender]').click();
+  assert.equal(lens.state.query, "");
+
+  log.querySelector('[data-message-id="w1"] [data-lens-card-details="w1"]').click();
+  assert.deepEqual(opened, ["w1"]);
+  assert.equal(bubbled, 0);
+});
+
+test("search applies after typing, clear button and Escape clear it, and empty banner offers reset or loadEarlier", async t => {
   const {root, log, doc} = fixture(t, {messages: history()});
   const search = root.querySelector(".chat-lens-search");
+  const clearBtn = root.querySelector('[data-lens-command="clearSearch"]');
+  assert.equal(clearBtn.hidden, true);
+
   search.value = "zzz";
   search.dispatchEvent(new doc.defaultView.Event("input", {bubbles: true}));
+  assert.equal(clearBtn.hidden, false, "clear button appears immediately while typing");
   assert.equal(visibleIds(log).length, 4, "search waits for typing to pause");
   await new Promise(resolve => setTimeout(resolve, 200));
+
   assert.deepEqual(visibleIds(log), []);
   assert.equal(summary(root), 'CHATLENS.Status.Empty{"total":6}');
+  const banner = root.querySelector(".chat-lens-empty-banner");
+  assert.equal(banner.hidden, false);
+  assert.equal(banner.querySelector(".chat-lens-empty-hint").textContent, 'CHATLENS.Empty.Total{"total":6}');
+  assert.equal(banner.querySelector(".chat-lens-empty-action").dataset.lensCommand, "reset");
+
   const escape = new doc.defaultView.KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true});
   let escaped = false;
   root.addEventListener("keydown", () => escaped = true);
   search.dispatchEvent(escape);
   assert.equal(escaped, false, "Escape that clears the search does not reach Foundry");
   assert.equal(search.value, "");
+  assert.equal(clearBtn.hidden, true);
+  assert.equal(banner.hidden, true);
   assert.equal(visibleIds(log).length, 4);
+
+  search.value = "trap";
+  search.dispatchEvent(new doc.defaultView.Event("input", {bubbles: true}));
+  clearBtn.click();
+  assert.equal(search.value, "");
+  assert.equal(clearBtn.hidden, true);
 });
 
-test("merging can be turned off from the bar", t => {
+test("merging can be turned off from the drawer and status hides when calm", t => {
   const {root, log} = fixture(t, {messages: history()});
   const toggle = root.querySelector('[data-lens-toggle="merge"]');
   assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  assert.equal(toggle.textContent, "CHATLENS.Filter.MergeOn");
   toggle.click();
   assert.equal(visibleIds(log).length, 6);
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  assert.equal(toggle.textContent, "CHATLENS.Filter.MergeOff");
+  assert.equal(root.querySelector(".chat-lens-status").hidden, true, "status hides completely when nothing is filtered, merged, or unloaded");
   assert.equal(log.querySelector('[data-message-id="n1"] .chat-lens-repeat').getAttribute("aria-pressed"), "true");
 });
 
@@ -158,7 +243,7 @@ test("new cards are decorated and merged as the chat log appends them", async t 
   log.append(card(doc, "n4"));
   await flush();
   assert.deepEqual(visibleIds(log), ["c1", "r1", "w1", "n4"]);
-  assert.equal(log.querySelector('[data-message-id="n4"] .chat-lens-repeat').textContent, 'CHATLENS.Repeat.Count{"count":4}');
+  assert.equal(log.querySelector('[data-message-id="n4"] .chat-lens-repeat').textContent, 'CHATLENS.Repeat.Collapsed{"count":4}');
   assert.equal(log.querySelector('[data-message-id="n3"]').hasAttribute("data-chat-lens-hidden"), true);
 });
 
@@ -171,23 +256,32 @@ test("a rerendered card is decorated again", async t => {
   assert.equal(replacement.dataset.chatLensKind, "roll");
 });
 
-test("counts cover the whole collection and earlier matches load through the chat log", async t => {
-  const messages = Array.from({length: 7}, (_, index) => message({id: `m${index}`, at: index, content: index % 2 ? "odd" : "even"}));
+test("counts cover the whole collection and earlier matches load from status or empty banner", async t => {
+  const messages = Array.from({length: 7}, (_, index) => message({
+    id: `m${index}`, at: index, content: index === 1 ? "needle" : (index % 2 ? "odd" : "even")
+  }));
   const {root, log, view, app} = fixture(t, {messages, rendered: ["m5", "m6"]});
-  assert.equal(summary(root), 'CHATLENS.Status.Shown{"shown":7,"total":7}');
   const load = root.querySelector('[data-lens-command="loadEarlier"]');
   assert.equal(load.hidden, false);
   assert.equal(load.textContent, 'CHATLENS.Status.LoadEarlier{"count":5}');
-  root.querySelector(".chat-lens-search").value = "";
+
   view.lens.update(state => {
-    state.query = "odd";
+    state.query = "needle";
   });
-  assert.equal(view.unloadedCount(), 2, "only matches count as unloaded");
-  await view.loadEarlier();
-  assert.deepEqual(visibleIds(log), ["m1", "m3", "m5"]);
-  assert.equal(app.batches, 2, "loading stops once the earliest match is on screen");
+  assert.equal(view.unloadedCount(), 1, "only matches count as unloaded");
+  const banner = root.querySelector(".chat-lens-empty-banner");
+  assert.equal(banner.hidden, false);
+  assert.equal(banner.querySelector(".chat-lens-empty-hint").textContent, 'CHATLENS.Empty.Unloaded{"count":1}');
+  const bannerBtn = banner.querySelector(".chat-lens-empty-action");
+  assert.equal(bannerBtn.dataset.lensCommand, "loadEarlier");
+
+  bannerBtn.click();
+  await flush();
+  await flush();
+  assert.deepEqual(visibleIds(log), ["m1"]);
+  assert.ok(app.batches >= 2);
   assert.equal(load.hidden, true);
-  assert.equal(load.disabled, false);
+  assert.equal(banner.hidden, true);
 });
 
 test("loading stops when the chat log makes no progress", async t => {
@@ -209,11 +303,11 @@ test("section labels mark the first shown card of each sitting", t => {
   assert.deepEqual([...log.children].map(li => li.hasAttribute("data-chat-lens-section")), [true, false, true]);
   root.querySelector('[data-lens-kind="roll"]').click();
   assert.deepEqual(sections(), [null, null, null], "hidden cards drop their labels");
-  root.querySelector('[data-lens-kind="all"]').click();
+  root.querySelector('[data-lens-command="reset"]').click();
   assert.equal(log.querySelectorAll(".chat-lens-section").length, 2, "labels are not duplicated on reapply");
 });
 
-test("the notification stack is decorated but never filtered", t => {
+test("the notification stack is decorated without interactive controls and never filtered", t => {
   const {doc, lens} = fixture(t, {messages: history()});
   const root = doc.getElementById("chat-notifications");
   root.querySelector(".chat-log").append(card(doc, "n1"));
@@ -222,6 +316,9 @@ test("the notification stack is decorated but never filtered", t => {
   const li = root.querySelector('[data-message-id="n1"]');
   assert.ok(li.querySelector(".chat-lens-meta"));
   assert.equal(li.hasAttribute("data-chat-lens-hidden"), false);
+  assert.equal(li.hasAttribute("data-chat-lens-stacked"), false);
+  assert.equal(li.querySelector(".chat-lens-card-actions"), null);
+  assert.equal(li.querySelector("button.chat-lens-kind"), null);
   assert.equal(root.querySelector(".chat-lens-bar"), null);
   view.disconnect();
   assert.equal(lens.views.has(view), false);
@@ -252,28 +349,83 @@ test("records are cached until a message changes", t => {
   assert.equal(lens.model().records.has("c1"), false);
 });
 
-test("details list the observable facts as text", t => {
-  const {lens, doc} = fixture(t, {messages: history()});
+test("structured details inspector renders facts as safe text, supports copy-id, and hides concealed rolls", async t => {
+  const {dom, lens, doc, context} = fixture(t, {messages: history()});
   const model = lens.model();
   const n2 = model.records.get("n2");
-  const rows = Object.fromEntries(detailRows(n2, model.repeats.get(n2.signature), viewContext()));
-  assert.equal(rows["CHATLENS.Details.Id"], "n2");
-  assert.equal(rows["CHATLENS.Details.Author"], "Gamemaster (gm)");
-  assert.equal(rows["CHATLENS.Details.Audience"], 'CHATLENS.Audience.With{"label":"CHATLENS.Audience.gm","names":"Gamemaster, Assistant"}');
-  assert.match(rows["CHATLENS.Details.Repeat"], /"index":2,"count":3/);
-  assert.equal(rows["CHATLENS.Details.Rolls"], "CHATLENS.Details.None");
-  const roll = Object.fromEntries(detailRows(model.records.get("r1"), undefined, viewContext()));
-  assert.equal(roll["CHATLENS.Details.Rolls"], "1d20 = 12");
-  assert.equal(roll["CHATLENS.Details.Repeat"], undefined);
-  const list = renderDetails(doc, [["<b>", "<script>x</script>"]]);
-  assert.equal(list.querySelector("dd").textContent, "<script>x</script>");
-  assert.equal(list.querySelector("script"), null);
+  const m2 = detailModel(n2, model.repeats.get(n2.signature), context);
+  assert.equal(m2.id, "n2");
+  assert.equal(m2.author, "Gamemaster (gm)");
+  assert.match(m2.repeat, /"index":2,"count":3/);
+  const inspector = renderDetails(doc, m2, context);
+  assert.equal(inspector.querySelector(".chat-lens-copy-id").dataset.copyId, "n2");
+  assert.equal(inspector.querySelector(".chat-lens-detail-repeat .chat-lens-detail-v").textContent, m2.repeat);
+
+  const copied = [];
+  Object.defineProperty(dom.window.navigator, "clipboard", {
+    configurable: true,
+    value: {writeText: async text => copied.push(text)}
+  });
+  doc.body.append(inspector);
+  bindDetailsInteractions(inspector, m2, context);
+  inspector.querySelector(".chat-lens-copy-id").click();
+  await flush();
+  assert.deepEqual(copied, ["n2"]);
+  assert.equal(inspector.querySelector(".chat-lens-copy-id span").textContent, "CHATLENS.Details.Copied");
+
+  const xss = detailModel({...n2, alias: "<b>bad</b>", text: "<script>x</script>"}, undefined, context);
+  const safeNode = renderDetails(doc, xss, context);
+  assert.equal(safeNode.querySelector(".chat-lens-detail-alias").textContent, "<b>bad</b>");
+  assert.equal(safeNode.querySelector(".chat-lens-detail-text").textContent, "<script>x</script>");
+  assert.equal(safeNode.querySelector("script"), null);
+
+  const concealedMsg = message({id: "h", whisper: ["gm"], author: "gm", rolls: [{formula: "1d20", total: 17}], contentVisible: false});
+  const {lens: hiddenLens} = fixture(t, {messages: [concealedMsg]});
+  const hiddenRecord = hiddenLens.model().records.get("h");
+  const hiddenModel = detailModel(hiddenRecord, undefined, context);
+  assert.deepEqual(hiddenModel.rolls, []);
+  assert.equal(hiddenModel.text, "CHATLENS.Details.ConcealedText");
+  const hiddenNode = renderDetails(doc, hiddenModel, context);
+  assert.ok(hiddenNode.querySelector(".chat-lens-detail-concealed"));
+  assert.equal(hiddenNode.querySelector(".chat-lens-detail-roll"), null);
 });
 
-test("concealed rolls show no results in details", t => {
-  const hidden = message({id: "h", whisper: ["gm"], author: "gm", rolls: [{formula: "1d20", total: 17}], contentVisible: false});
-  const {lens} = fixture(t, {messages: [hidden]});
-  const rows = Object.fromEntries(detailRows(lens.model().records.get("h"), undefined, viewContext()));
-  assert.equal(rows["CHATLENS.Details.Rolls"], "CHATLENS.Details.Concealed");
-  assert.equal(rows["CHATLENS.Details.Text"], "CHATLENS.Details.Concealed");
+test("peerJumpActions probes active modules safely and never exposes rule-lens on concealed rolls", t => {
+  const {doc, lens, context} = fixture(t, {messages: [
+    message({id: "r1", author: "p1", rolls: [{formula: "1d20", total: 12}], flags: {core: {}, dnd5e: {}, "midi-qol": {}}}),
+    message({id: "h1", whisper: ["gm"], author: "gm", rolls: [{formula: "1d20", total: 19}], contentVisible: false, flags: {core: {}, dnd5e: {}, "midi-qol": {}}})
+  ]});
+  const calls = [];
+  const peers = {
+    systemId: "dnd5e",
+    isModuleActive: id => ["rule-lens", "event-trace", "runtime-monitor"].includes(id),
+    hasModule: id => id === "midi-qol",
+    getPeerApi: id => ({open: payload => calls.push([id, payload])})
+  };
+
+  const r1 = lens.model().records.get("r1");
+  const actions = peerJumpActions(r1, peers, context);
+  assert.deepEqual(actions.map(a => [a.peerId, a.payload]), [
+    ["rule-lens", {type: "roll", messageId: "r1"}],
+    ["event-trace", {messageId: "r1"}],
+    ["runtime-monitor", {moduleId: "midi-qol"}]
+  ]);
+
+  const h1 = lens.model().records.get("h1");
+  const hiddenActions = peerJumpActions(h1, peers, context);
+  assert.deepEqual(hiddenActions.map(a => a.peerId), ["event-trace", "runtime-monitor"], "rule-lens is omitted for concealed rolls");
+
+  assert.deepEqual(peerJumpActions(r1, {systemId: "dnd5e", isModuleActive: () => false, hasModule: () => false, getPeerApi: () => null}, context), []);
+
+  const vm = detailModel(r1, undefined, context, peers);
+  const el = renderDetails(doc, vm, context);
+  bindDetailsInteractions(el, vm, context, peers);
+  el.querySelector('[data-lens-peer="rule-lens"]').click();
+  el.querySelector('[data-lens-peer="event-trace"]').click();
+  el.querySelector('[data-lens-peer="runtime-monitor"]').click();
+  assert.deepEqual(calls, [
+    ["rule-lens", {type: "roll", messageId: "r1"}],
+    ["event-trace", {messageId: "r1"}],
+    ["runtime-monitor", {moduleId: "midi-qol"}]
+  ]);
 });

@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {applyLens, createLensState, groupRepeats, isFiltering, resetFilters, sectionStarts, toggleKind} from "../module/scripts/lens.mjs";
+import {
+  activeFilterCount, applyLens, createLensState, groupRepeats, isFiltering,
+  resetFilters, sectionStarts, setAudienceFilter, toggleExcludeNotice,
+  toggleKind, togglePrivateQuick, toggleSenderQuery
+} from "../module/scripts/lens.mjs";
 import {describeMessage} from "../module/scripts/record.mjs";
 import {environment, minutes, notice, record} from "./helpers.mjs";
 
@@ -48,16 +52,51 @@ test("expanding a group or turning merging off shows every occurrence", () => {
   assert.equal(unmerged.shown, 6);
 });
 
-test("kind counts are faceted over query and privacy but not the kind filter", () => {
+test("kind counts are faceted over query and audience but not kind or notice exclusion", () => {
   const state = createLensState();
   toggleKind(state, "roll");
   const lens = applyLens(log(), state);
   assert.deepEqual(shownIds(lens), ["r1"]);
   assert.deepEqual(lens.counts, {all: 6, chat: 2, roll: 1, usage: 0, notice: 3});
-  state.privateOnly = true;
+  state.audience = "nonpublic";
   const privateLens = applyLens(log(), state);
   assert.deepEqual(privateLens.counts, {all: 4, chat: 1, roll: 0, usage: 0, notice: 3});
   assert.equal(privateLens.shown, 0);
+});
+
+test("excludeNotice hides notices in one click while keeping faceted notice counts intact", () => {
+  const state = createLensState();
+  toggleKind(state, "notice");
+  toggleExcludeNotice(state);
+  assert.equal(state.excludeNotice, true);
+  assert.equal(state.kinds.has("notice"), false);
+  const lens = applyLens(log(), state);
+  assert.deepEqual(shownIds(lens), ["c1", "r1", "w1"]);
+  assert.equal(lens.counts.notice, 3);
+  toggleKind(state, "notice");
+  assert.equal(state.excludeNotice, false, "explicitly selecting notice clears excludeNotice");
+});
+
+test("fine-grained audience filters isolate non-public modes and toggle back to all", () => {
+  const records = [
+    ...log(),
+    record({id: "b1", at: 6, author: "p1", whisper: ["gm", "gm2"], blind: true, rolls: [{formula: "1d20", total: 8}]}),
+    record({id: "s1", at: 7, author: "gm", whisper: ["gm"]})
+  ];
+  const state = createLensState();
+  setAudienceFilter(state, "gm");
+  assert.deepEqual(shownIds(applyLens(records, state)), ["n2"]);
+  setAudienceFilter(state, "blind");
+  assert.deepEqual(shownIds(applyLens(records, state)), ["b1"]);
+  setAudienceFilter(state, "whisper");
+  assert.deepEqual(shownIds(applyLens(records, state)), ["w1"]);
+  setAudienceFilter(state, "whisper");
+  assert.equal(state.audience, "all", "clicking the active audience clears it");
+  togglePrivateQuick(state);
+  assert.equal(state.audience, "nonpublic");
+  assert.deepEqual(shownIds(applyLens(records, state)), ["n3", "w1", "b1", "s1"]);
+  togglePrivateQuick(state);
+  assert.equal(state.audience, "all");
 });
 
 test("search requires every term and merges only among matches", () => {
@@ -71,6 +110,16 @@ test("search requires every term and merges only among matches", () => {
   const empty = applyLens(log(), state);
   assert.equal(empty.shown, 0);
   assert.equal(empty.total, 6);
+});
+
+test("toggleSenderQuery filters by speaker alias and clears on repeat click", () => {
+  const state = createLensState();
+  toggleSenderQuery(state, " Player2 ");
+  assert.equal(state.query, "Player2");
+  toggleSenderQuery(state, "player2");
+  assert.equal(state.query, "");
+  toggleSenderQuery(state, "   ");
+  assert.equal(state.query, "");
 });
 
 test("toggling kinds isolates, extends, and returns to all", () => {
@@ -89,17 +138,23 @@ test("toggling kinds isolates, extends, and returns to all", () => {
   assert.equal(state.kinds.size, 0);
 });
 
-test("filtering state excludes merging and resets cleanly", () => {
+test("filtering state and activeFilterCount exclude merging and reset cleanly", () => {
   const state = createLensState();
   assert.equal(isFiltering(state), false);
+  assert.equal(activeFilterCount(state), 0);
   state.merge = false;
   assert.equal(isFiltering(state), false, "merging is presentation, not filtering");
+  assert.equal(activeFilterCount(state), 0);
   state.query = " x ";
-  state.privateOnly = true;
-  toggleKind(state, "roll");
   assert.equal(isFiltering(state), true);
+  assert.equal(activeFilterCount(state), 0, "search text is visible in the command row without inflating the drawer badge");
+  state.audience = "gm";
+  toggleExcludeNotice(state);
+  toggleKind(state, "roll");
+  assert.equal(activeFilterCount(state), 3);
   resetFilters(state);
   assert.equal(isFiltering(state), false);
+  assert.equal(activeFilterCount(state), 0);
   assert.equal(state.merge, false, "reset keeps the merge preference");
 });
 

@@ -3,11 +3,15 @@
  * notification stack. It only adds attributes and a meta line to cards the chat log rendered,
  * and inserts a filter bar beside the log; the log's own structure and rendering stay native.
  */
-import {AUDIENCE_ICONS, KIND_ICONS, KINDS} from "./constants.mjs";
-import {isFiltering, resetFilters, sectionStarts, toggleKind} from "./lens.mjs";
+import {AUDIENCE_FILTERS, AUDIENCE_ICONS, KIND_ICONS, KINDS} from "./constants.mjs";
+import {
+  activeFilterCount, isFiltering, resetFilters, sectionStarts,
+  setAudienceFilter, toggleExcludeNotice, toggleKind, togglePrivateQuick, toggleSenderQuery
+} from "./lens.mjs";
 
 const HIDDEN = "data-chat-lens-hidden";
 const SECTION = "data-chat-lens-section";
+const STACKED = "data-chat-lens-stacked";
 const SEARCH_DELAY = 150;
 export const LOAD_IDLE_LIMIT = 10;
 const LOAD_RETRY_DELAY = 100;
@@ -17,6 +21,7 @@ const LOAD_RETRY_DELAY = 100;
  * @property {(key: string, data?: object) => string} t       Localize, formatting when data is given.
  * @property {ReturnType<import("./format.mjs").createClock>} clock
  * @property {() => number} batchSize                           Messages per chat log batch.
+ * @property {(messageId: string) => void} [onOpenDetails]      Open message details inspector.
  */
 
 function build(doc, tag, attributes = {}, children = []) {
@@ -55,48 +60,114 @@ export function audienceDescription(record, context) {
 /**
  * Build the meta line for one card.
  * @param {Document} doc
- * @param {import("./record.mjs").MessageRecord} record
+ * @param {import("../../types/chat-lens.d.ts").MessageRecord} record
  * @param {{group: object|null, collapsed: boolean}|null} entry
  * @param {ViewContext} context
+ * @param {object} [options]
+ * @param {boolean} [options.interactive]
  */
-export function buildMeta(doc, record, entry, context) {
+export function buildMeta(doc, record, entry, context, {interactive = true} = {}) {
   const {t, clock} = context;
   const mode = record.audience.mode;
+  const kindLabel = t(`CHATLENS.Kind.${record.kind}`);
   const audienceText = mode === "whisper" ? recipientNames(record, context) : t(`CHATLENS.Audience.${mode}`);
   const description = audienceDescription(record, context);
   const group = entry?.group ?? null;
-  return build(doc, "div", {class: "chat-lens-meta"}, [
-    build(doc, "span", {class: "chat-lens-kind", "data-kind": record.kind}, [
-      icon(doc, KIND_ICONS[record.kind]),
-      build(doc, "span", {text: t(`CHATLENS.Kind.${record.kind}`)})
-    ]),
-    build(doc, "span", {class: "chat-lens-audience", "data-audience": mode, "data-tooltip-text": description, "aria-label": description}, [
+
+  const kindAttrs = {class: "chat-lens-kind", "data-kind": record.kind};
+  if (interactive) {
+    kindAttrs.type = "button";
+    kindAttrs["data-lens-card-kind"] = record.kind;
+    kindAttrs["data-tooltip-text"] = t("CHATLENS.Card.FilterKind", {kind: kindLabel});
+  }
+  const kindNode = build(doc, interactive ? "button" : "span", kindAttrs, [
+    build(doc, "span", {class: "chat-lens-kind-dot", "aria-hidden": "true"}),
+    build(doc, "span", {text: kindLabel})
+  ]);
+
+  let audienceNode = null;
+  if (mode !== "public") {
+    const audAttrs = {
+      class: "chat-lens-audience",
+      "data-audience": mode,
+      "data-tooltip-text": interactive ? t("CHATLENS.Card.FilterAudience", {audience: description}) : description,
+      "aria-label": description
+    };
+    if (interactive) {
+      audAttrs.type = "button";
+      audAttrs["data-lens-card-audience"] = mode === "self" ? "nonpublic" : mode;
+    }
+    audienceNode = build(doc, interactive ? "button" : "span", audAttrs, [
       icon(doc, AUDIENCE_ICONS[mode]),
-      mode === "public" ? null : build(doc, "span", {text: audienceText})
-    ]),
-    group ? build(doc, "button", {
+      build(doc, "span", {text: audienceText})
+    ]);
+  }
+
+  let repeatNode = null;
+  if (group) {
+    const index = group.ids.indexOf(record.id) + 1;
+    const repeatText = entry.collapsed
+      ? t("CHATLENS.Repeat.Collapsed", {count: group.ids.length})
+      : t("CHATLENS.Repeat.Expanded", {index, count: group.ids.length});
+    repeatNode = build(doc, "button", {
       type: "button",
       class: "chat-lens-repeat",
       "aria-pressed": String(!entry.collapsed),
-      "data-tooltip-text": t("CHATLENS.Repeat.Tooltip", {count: group.ids.length, first: clock.full(group.first), last: clock.full(group.last)}),
-      text: t("CHATLENS.Repeat.Count", {count: group.ids.length})
-    }) : null,
-    build(doc, "time", {class: "chat-lens-time", datetime: clock.iso(record.timestamp), "data-tooltip-text": clock.full(record.timestamp), text: clock.clock(record.timestamp)})
+      "data-tooltip-text": t("CHATLENS.Repeat.Tooltip", {
+        count: group.ids.length, first: clock.full(group.first), last: clock.full(group.last)
+      })
+    }, [
+      build(doc, "span", {text: repeatText}),
+      icon(doc, "fa-solid fa-chevron-down")
+    ]);
+  }
+
+  const quickActions = interactive ? build(doc, "span", {class: "chat-lens-card-actions"}, [
+    build(doc, "button", {
+      type: "button",
+      class: "chat-lens-card-action",
+      "data-lens-card-sender": record.alias,
+      "data-tooltip-text": t("CHATLENS.Card.FilterSender", {name: record.alias}),
+      "aria-label": t("CHATLENS.Card.FilterSender", {name: record.alias})
+    }, [icon(doc, "fa-solid fa-filter")]),
+    context.onOpenDetails ? build(doc, "button", {
+      type: "button",
+      class: "chat-lens-card-action",
+      "data-lens-card-details": record.id,
+      "data-tooltip-text": t("CHATLENS.Card.Inspect"),
+      "aria-label": t("CHATLENS.Card.Inspect")
+    }, [icon(doc, "fa-solid fa-circle-info")]) : null
+  ]) : null;
+
+  const endCluster = build(doc, "span", {class: "chat-lens-meta-end"}, [
+    quickActions,
+    build(doc, "time", {
+      class: "chat-lens-time",
+      datetime: clock.iso(record.timestamp),
+      "data-tooltip-text": clock.full(record.timestamp),
+      text: clock.clock(record.timestamp)
+    })
   ]);
+
+  return build(doc, "div", {class: "chat-lens-meta"}, [kindNode, audienceNode, repeatNode, endCluster]);
 }
 
 /** Add or refresh the meta line of one card; rebuilt only when its facts change. */
-export function decorateMessage(li, record, entry, context) {
+export function decorateMessage(li, record, entry, context, {interactive = true} = {}) {
   setAttribute(li, "data-chat-lens-kind", record.kind);
   setAttribute(li, "data-chat-lens-audience", record.audience.mode);
   const group = entry?.group ?? null;
+  const stacked = Boolean(interactive && group && entry.collapsed);
+  setAttribute(li, STACKED, stacked ? "true" : false);
+  const index = group ? group.ids.indexOf(record.id) + 1 : 0;
   const key = [
-    record.kind, record.audience.mode, recipientNames(record, context), record.timestamp,
-    group ? `${group.ids.length}:${group.first}:${group.last}:${entry.collapsed}` : ""
+    interactive ? "1" : "0", record.kind, record.audience.mode, recipientNames(record, context),
+    record.alias, record.timestamp, context.onOpenDetails ? "1" : "0",
+    group ? `${index}:${group.ids.length}:${group.first}:${group.last}:${entry.collapsed}` : ""
   ].join("|");
   const existing = li.querySelector(":scope > .chat-lens-meta");
   if (existing?.dataset.key === key) return;
-  const meta = buildMeta(li.ownerDocument, record, entry, context);
+  const meta = buildMeta(li.ownerDocument, record, entry, context, {interactive});
   meta.dataset.key = key;
   if (existing) existing.replaceWith(meta);
   else {
@@ -117,9 +188,13 @@ export function setSection(li, label) {
     existing?.remove();
     return;
   }
-  if (existing?.textContent === label) return;
-  const node = existing ?? li.appendChild(build(li.ownerDocument, "div", {class: "chat-lens-section", "aria-hidden": "true"}));
-  node.textContent = label;
+  const existingSpan = existing?.querySelector(":scope > .chat-lens-section-label");
+  if (existingSpan?.textContent === label) return;
+  const node = existing ?? li.appendChild(build(li.ownerDocument, "div", {class: "chat-lens-section", "aria-hidden": "true"}, [
+    build(li.ownerDocument, "span", {class: "chat-lens-section-label"})
+  ]));
+  const span = node.querySelector(":scope > .chat-lens-section-label");
+  if (span) span.textContent = label;
 }
 
 export class LogView {
@@ -145,6 +220,8 @@ export class LogView {
 
   #searchTimer = null;
   #loading = false;
+  #drawerOpen = false;
+  #lastShownCount = 0;
 
   get connected() {
     return this.lens.views.has(this);
@@ -152,9 +229,11 @@ export class LogView {
 
   connect() {
     if (!this.log) return false;
-    if (!this.notifications) this.bar = this.#insertBar();
+    if (!this.notifications) {
+      this.bar = this.#insertBar();
+      this.log.addEventListener("click", this.#onClickLog);
+    }
     this.observer.observe(this.log, {childList: true});
-    this.log.addEventListener("click", this.#onClickLog);
     this.lens.views.add(this);
     this.apply();
     return true;
@@ -179,7 +258,7 @@ export class LogView {
       const record = model.records.get(li.dataset?.messageId);
       if (!record) continue;
       const entry = model.lens.entries.get(record.id) ?? null;
-      decorateMessage(li, record, entry, this.context);
+      decorateMessage(li, record, entry, this.context, {interactive: !this.notifications});
       if (this.notifications) continue;
       setAttribute(li, HIDDEN, !entry?.shown);
       if (entry?.shown) shown.push([li, record]);
@@ -190,7 +269,8 @@ export class LogView {
     const {clock} = this.context;
     const starts = sectionStarts(shown.map(([, record]) => record), clock.day);
     for (const [li, record] of shown) setSection(li, starts.has(record.id) ? clock.section(record.timestamp) : null);
-    this.#updateBar(model);
+    this.#lastShownCount = shown.length;
+    this.#updateBar(model, shown.length);
     if (scroll && this.scroll) this.scroll.scrollTop = scroll === "top" ? 0 : this.scroll.scrollHeight;
   }
 
@@ -206,7 +286,7 @@ export class LogView {
   async loadEarlier() {
     if (this.#loading || !this.app?.renderBatch) return;
     this.#loading = true;
-    this.#updateBar(this.lens.model());
+    this.#updateBar(this.lens.model(), this.#lastShownCount);
     try {
       let idle = 0;
       while (this.connected && this.unloadedCount() && (idle < LOAD_IDLE_LIMIT)) {
@@ -239,92 +319,289 @@ export class LogView {
     anchor.parentElement.querySelector(":scope > .chat-lens-bar")?.remove();
     const doc = this.root.ownerDocument;
     const {t} = this.context;
-    const chips = ["all", ...KINDS].map(kind => build(doc, "button", {
-      type: "button", class: "chat-lens-chip", "data-lens-kind": kind, "aria-pressed": "false"
-    }, [
-      build(doc, "span", {class: "chat-lens-chip-label", text: t(`CHATLENS.Filter.${kind}`)}),
-      build(doc, "span", {class: "chat-lens-chip-count", text: "0"})
-    ]));
+
     const search = build(doc, "input", {
-      type: "search", class: "chat-lens-search", placeholder: t("CHATLENS.Filter.Search"),
-      "aria-label": t("CHATLENS.Filter.Search"), autocomplete: "off", spellcheck: "false"
+      type: "text",
+      role: "searchbox",
+      class: "chat-lens-search",
+      placeholder: t("CHATLENS.Filter.Search"),
+      "aria-label": t("CHATLENS.Filter.Search"),
+      autocomplete: "off",
+      spellcheck: "false"
     });
-    const toggle = (name, classes, label) => build(doc, "button", {
-      type: "button", class: "chat-lens-toggle", "data-lens-toggle": name,
-      "aria-pressed": "false", "aria-label": t(label), "data-tooltip-text": t(label)
-    }, [icon(doc, classes)]);
-    const bar = build(doc, "div", {class: "chat-lens-bar", role: "toolbar", "aria-label": t("CHATLENS.Bar.Label")}, [
-      build(doc, "div", {class: "chat-lens-kinds", role: "group", "aria-label": t("CHATLENS.Bar.Kinds")}, chips),
-      build(doc, "div", {class: "chat-lens-tools"}, [
+    const clearSearch = build(doc, "button", {
+      type: "button",
+      class: "chat-lens-search-clear",
+      "data-lens-command": "clearSearch",
+      "aria-label": t("CHATLENS.Filter.ClearSearch"),
+      "data-tooltip-text": t("CHATLENS.Filter.ClearSearch"),
+      hidden: true
+    }, [icon(doc, "fa-solid fa-xmark")]);
+
+    const commandRow = build(doc, "div", {class: "chat-lens-command-row"}, [
+      build(doc, "div", {class: "chat-lens-search-wrap"}, [
+        icon(doc, "fa-solid fa-magnifying-glass"),
         search,
-        toggle("privateOnly", "fa-solid fa-lock", "CHATLENS.Filter.PrivateOnly"),
-        toggle("merge", "fa-solid fa-clone", "CHATLENS.Filter.Merge")
+        clearSearch
       ]),
-      build(doc, "div", {class: "chat-lens-status"}, [
-        build(doc, "span", {class: "chat-lens-summary", role: "status"}),
-        build(doc, "button", {type: "button", class: "chat-lens-command", "data-lens-command": "loadEarlier", hidden: true}),
-        build(doc, "button", {type: "button", class: "chat-lens-command", "data-lens-command": "reset", hidden: true, text: t("CHATLENS.Status.Reset")})
+      build(doc, "button", {
+        type: "button",
+        class: "chat-lens-drawer-toggle",
+        "data-lens-command": "toggleDrawer",
+        "aria-expanded": "false",
+        "data-tooltip-text": t("CHATLENS.Bar.DrawerTooltip")
+      }, [
+        icon(doc, "fa-solid fa-sliders"),
+        build(doc, "span", {text: t("CHATLENS.Bar.DrawerToggle")}),
+        build(doc, "span", {class: "chat-lens-badge", hidden: true, text: "0"})
+      ]),
+      build(doc, "button", {
+        type: "button",
+        class: "chat-lens-private-btn",
+        "data-lens-command": "togglePrivate",
+        "aria-pressed": "false",
+        "aria-label": t("CHATLENS.Filter.PrivateOnly"),
+        "data-tooltip-text": t("CHATLENS.Filter.PrivateOnly")
+      }, [icon(doc, "fa-solid fa-lock")])
+    ]);
+
+    const kindGrid = build(doc, "div", {class: "chat-lens-kind-grid", role: "group", "aria-label": t("CHATLENS.Bar.Kinds")},
+      KINDS.map(kind => build(doc, "button", {
+        type: "button",
+        class: "chat-lens-chip",
+        "data-lens-kind": kind,
+        "data-kind": kind,
+        "aria-pressed": "false"
+      }, [
+        build(doc, "span", {class: "chat-lens-chip-main"}, [
+          icon(doc, KIND_ICONS[kind]),
+          build(doc, "span", {class: "chat-lens-chip-label", text: t(`CHATLENS.Filter.${kind}`)})
+        ]),
+        build(doc, "span", {class: "chat-lens-chip-count", text: "0"})
+      ]))
+    );
+
+    const excludeToggle = build(doc, "label", {class: "chat-lens-exclude-toggle"}, [
+      build(doc, "input", {type: "checkbox", class: "chat-lens-exclude-checkbox", "data-lens-exclude": "notice"}),
+      build(doc, "span", {text: t("CHATLENS.Filter.ExcludeNotice")})
+    ]);
+
+    const audiencePills = build(doc, "div", {class: "chat-lens-audience-pills", role: "group", "aria-label": t("CHATLENS.Bar.Audience")},
+      AUDIENCE_FILTERS.map(filter => build(doc, "button", {
+        type: "button",
+        class: "chat-lens-aud-pill",
+        "data-lens-audience": filter,
+        "aria-pressed": String(filter === "all"),
+        text: t(`CHATLENS.AudienceFilter.${filter}`)
+      }))
+    );
+
+    const drawer = build(doc, "div", {class: "chat-lens-drawer", hidden: true}, [
+      build(doc, "div", {class: "chat-lens-drawer-section"}, [
+        build(doc, "div", {class: "chat-lens-drawer-head"}, [
+          build(doc, "span", {class: "chat-lens-drawer-title", text: t("CHATLENS.Bar.Kinds")}),
+          excludeToggle
+        ]),
+        kindGrid
+      ]),
+      build(doc, "div", {class: "chat-lens-drawer-section"}, [
+        build(doc, "div", {class: "chat-lens-drawer-head"}, [
+          build(doc, "span", {class: "chat-lens-drawer-title", text: t("CHATLENS.Bar.Audience")})
+        ]),
+        audiencePills
+      ]),
+      build(doc, "div", {class: "chat-lens-drawer-row"}, [
+        build(doc, "span", {class: "chat-lens-drawer-row-label", text: t("CHATLENS.Filter.Merge")}),
+        build(doc, "button", {
+          type: "button",
+          class: "chat-lens-merge-pill",
+          "data-lens-toggle": "merge",
+          "aria-pressed": "true",
+          text: t("CHATLENS.Filter.MergeOn")
+        })
       ])
     ]);
+
+    const status = build(doc, "div", {class: "chat-lens-status", hidden: true}, [
+      build(doc, "span", {class: "chat-lens-summary", role: "status", hidden: true}),
+      build(doc, "button", {
+        type: "button",
+        class: "chat-lens-merged-pill",
+        "data-lens-command": "toggleMerge",
+        "data-tooltip-text": t("CHATLENS.Status.MergedTooltip"),
+        hidden: true
+      }, [
+        icon(doc, "fa-solid fa-layer-group"),
+        build(doc, "span", {class: "chat-lens-merged-text"})
+      ]),
+      build(doc, "button", {
+        type: "button",
+        class: "chat-lens-command chat-lens-load-pill",
+        "data-lens-command": "loadEarlier",
+        hidden: true
+      }),
+      build(doc, "button", {
+        type: "button",
+        class: "chat-lens-command chat-lens-reset-link",
+        "data-lens-command": "reset",
+        hidden: true,
+        text: t("CHATLENS.Status.Reset")
+      })
+    ]);
+
+    const emptyBanner = build(doc, "div", {class: "chat-lens-empty-banner", hidden: true}, [
+      build(doc, "div", {class: "chat-lens-empty-title", text: t("CHATLENS.Empty.Title")}),
+      build(doc, "div", {class: "chat-lens-empty-row"}, [
+        build(doc, "span", {class: "chat-lens-empty-hint"}),
+        build(doc, "button", {type: "button", class: "chat-lens-empty-action"})
+      ])
+    ]);
+
+    const bar = build(doc, "div", {class: "chat-lens-bar", role: "toolbar", "aria-label": t("CHATLENS.Bar.Label")}, [
+      commandRow,
+      drawer,
+      status,
+      emptyBanner
+    ]);
     bar.addEventListener("click", this.#onClickBar);
+    bar.addEventListener("change", this.#onChangeBar);
     search.addEventListener("input", this.#onSearchInput);
     search.addEventListener("keydown", this.#onSearchKeydown);
     anchor.before(bar);
     return bar;
   }
 
-  #updateBar(model) {
+  #updateBar(model, shownRendered = this.#lastShownCount) {
     const bar = this.bar;
     if (!bar) return;
     const {state} = this.lens;
     const {t} = this.context;
     const {counts, shown, total, merged} = model.lens;
+
+    const search = bar.querySelector(".chat-lens-search");
+    if ((search.value !== state.query) && (search.ownerDocument.activeElement !== search)) search.value = state.query;
+    bar.querySelector('[data-lens-command="clearSearch"]').hidden = !search.value;
+
+    const badgeCount = activeFilterCount(state);
+    const drawer = bar.querySelector(".chat-lens-drawer");
+    drawer.hidden = !this.#drawerOpen;
+    const drawerToggle = bar.querySelector('[data-lens-command="toggleDrawer"]');
+    setAttribute(drawerToggle, "aria-expanded", String(this.#drawerOpen));
+    drawerToggle.classList.toggle("is-active", this.#drawerOpen || badgeCount > 0);
+    const badge = drawerToggle.querySelector(".chat-lens-badge");
+    badge.hidden = !badgeCount;
+    badge.textContent = String(badgeCount);
+
+    setAttribute(bar.querySelector('[data-lens-command="togglePrivate"]'), "aria-pressed", String(state.audience !== "all"));
+
+    bar.querySelector('[data-lens-exclude="notice"]').checked = Boolean(state.excludeNotice);
+
     for (const chip of bar.querySelectorAll("[data-lens-kind]")) {
       const kind = chip.dataset.lensKind;
-      const pressed = kind === "all" ? !state.kinds.size : state.kinds.has(kind);
-      setAttribute(chip, "aria-pressed", String(pressed));
+      setAttribute(chip, "aria-pressed", String(state.kinds.has(kind)));
       const count = chip.querySelector(".chat-lens-chip-count");
       const text = String(counts[kind] ?? 0);
       if (count.textContent !== text) count.textContent = text;
       chip.classList.toggle("empty", !counts[kind]);
     }
-    const search = bar.querySelector(".chat-lens-search");
-    if ((search.value !== state.query) && (search.ownerDocument.activeElement !== search)) search.value = state.query;
-    for (const toggle of bar.querySelectorAll("[data-lens-toggle]")) {
-      setAttribute(toggle, "aria-pressed", String(Boolean(state[toggle.dataset.lensToggle])));
+
+    for (const pill of bar.querySelectorAll("[data-lens-audience]")) {
+      setAttribute(pill, "aria-pressed", String(state.audience === pill.dataset.lensAudience));
     }
+
+    const mergePill = bar.querySelector('[data-lens-toggle="merge"]');
+    setAttribute(mergePill, "aria-pressed", String(Boolean(state.merge)));
+    const mergeLabel = state.merge ? t("CHATLENS.Filter.MergeOn") : t("CHATLENS.Filter.MergeOff");
+    if (mergePill.textContent !== mergeLabel) mergePill.textContent = mergeLabel;
 
     const filtering = isFiltering(state);
     bar.classList.toggle("filtering", filtering);
-    const summary = bar.querySelector(".chat-lens-summary");
-    const parts = [(total && !shown) ? t("CHATLENS.Status.Empty", {total}) : t("CHATLENS.Status.Shown", {shown, total})];
-    if (merged) parts.push(t("CHATLENS.Status.Merged", {count: merged}));
-    const text = parts.join(" · ");
-    if (summary.textContent !== text) summary.textContent = text;
-
     const unloaded = this.unloadedCount(model);
+
+    const summary = bar.querySelector(".chat-lens-summary");
+    summary.hidden = !filtering;
+    if (filtering) {
+      const summaryText = (total && !shown) ? t("CHATLENS.Status.Empty", {total}) : t("CHATLENS.Status.Shown", {shown, total});
+      if (summary.textContent !== summaryText) summary.textContent = summaryText;
+    }
+
+    const mergedPill = bar.querySelector('[data-lens-command="toggleMerge"]');
+    mergedPill.hidden = !merged;
+    if (merged) {
+      const mergedText = t("CHATLENS.Status.Merged", {count: merged});
+      const span = mergedPill.querySelector(".chat-lens-merged-text");
+      if (span.textContent !== mergedText) span.textContent = mergedText;
+    }
+
     const load = bar.querySelector('[data-lens-command="loadEarlier"]');
     load.hidden = !unloaded && !this.#loading;
     load.disabled = this.#loading;
     const loadText = this.#loading ? t("CHATLENS.Status.Loading") : t("CHATLENS.Status.LoadEarlier", {count: unloaded});
     if (load.textContent !== loadText) load.textContent = loadText;
+
     bar.querySelector('[data-lens-command="reset"]').hidden = !filtering;
+    bar.querySelector(".chat-lens-status").hidden = !filtering && !merged && !unloaded && !this.#loading;
+
+    const banner = bar.querySelector(".chat-lens-empty-banner");
+    const showBanner = (shownRendered === 0) && (total > 0);
+    banner.hidden = !showBanner;
+    if (showBanner) {
+      const hint = banner.querySelector(".chat-lens-empty-hint");
+      const action = banner.querySelector(".chat-lens-empty-action");
+      if (unloaded > 0) {
+        hint.textContent = t("CHATLENS.Empty.Unloaded", {count: unloaded});
+        action.dataset.lensCommand = "loadEarlier";
+        action.disabled = this.#loading;
+        action.classList.add("is-primary");
+        action.textContent = this.#loading ? t("CHATLENS.Status.Loading") : t("CHATLENS.Empty.LoadNow");
+      } else {
+        hint.textContent = t("CHATLENS.Empty.Total", {total});
+        action.dataset.lensCommand = "reset";
+        action.disabled = false;
+        action.classList.remove("is-primary");
+        action.textContent = t("CHATLENS.Status.Reset");
+      }
+    }
   }
 
   #onClickBar = event => {
     const target = event.target.closest("button");
     if (!target || !this.bar.contains(target)) return;
-    const {lensKind, lensToggle, lensCommand} = target.dataset;
+    const {lensKind, lensAudience, lensToggle, lensCommand} = target.dataset;
     if (lensKind) this.lens.update(state => toggleKind(state, lensKind), {scroll: "bottom"});
-    else if (lensToggle) this.lens.update(state => {
-      state[lensToggle] = !state[lensToggle];
+    else if (lensAudience) this.lens.update(state => setAudienceFilter(state, lensAudience), {scroll: "bottom"});
+    else if (lensToggle === "merge") this.lens.update(state => {
+      state.merge = !state.merge;
     }, {scroll: "bottom"});
-    else if (lensCommand === "reset") this.lens.update(resetFilters, {scroll: "bottom"});
+    else if (lensCommand === "toggleDrawer") {
+      this.#drawerOpen = !this.#drawerOpen;
+      this.#updateBar(this.lens.model(), this.#lastShownCount);
+    } else if (lensCommand === "togglePrivate") this.lens.update(togglePrivateQuick, {scroll: "bottom"});
+    else if (lensCommand === "toggleMerge") this.lens.update(state => {
+      state.merge = !state.merge;
+    }, {scroll: "bottom"});
+    else if (lensCommand === "clearSearch") {
+      const search = this.bar.querySelector(".chat-lens-search");
+      if (search) search.value = "";
+      clearTimeout(this.#searchTimer);
+      this.lens.update(state => {
+        state.query = "";
+      }, {scroll: "bottom"});
+      search?.focus();
+    } else if (lensCommand === "reset") this.lens.update(resetFilters, {scroll: "bottom"});
     else if (lensCommand === "loadEarlier") void this.loadEarlier();
+  };
+
+  #onChangeBar = event => {
+    const input = event.target.closest('[data-lens-exclude="notice"]');
+    if (!input || !this.bar.contains(input)) return;
+    this.lens.update(toggleExcludeNotice, {scroll: "bottom"});
   };
 
   #onSearchInput = event => {
     const query = event.target.value;
+    const clear = this.bar?.querySelector('[data-lens-command="clearSearch"]');
+    if (clear) clear.hidden = !query;
     clearTimeout(this.#searchTimer);
     this.#searchTimer = setTimeout(() => this.lens.update(state => {
       state.query = query;
@@ -336,6 +613,8 @@ export class LogView {
     event.preventDefault();
     event.stopPropagation();
     event.target.value = "";
+    const clear = this.bar?.querySelector('[data-lens-command="clearSearch"]');
+    if (clear) clear.hidden = true;
     clearTimeout(this.#searchTimer);
     this.lens.update(state => {
       state.query = "";
@@ -343,15 +622,38 @@ export class LogView {
   };
 
   #onClickLog = event => {
-    const button = event.target.closest(".chat-lens-repeat");
-    if (!button) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const signature = this.lens.model().records.get(button.closest("[data-message-id]")?.dataset.messageId)?.signature;
-    if (!signature) return;
-    this.lens.update(state => {
-      if (state.expanded.has(signature)) state.expanded.delete(signature);
-      else state.expanded.add(signature);
-    });
+    const button = event.target.closest("button");
+    if (!button || !this.log.contains(button)) return;
+
+    if (button.classList.contains("chat-lens-repeat")) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const signature = this.lens.model().records.get(button.closest("[data-message-id]")?.dataset.messageId)?.signature;
+      if (!signature) return;
+      this.lens.update(state => {
+        if (state.expanded.has(signature)) state.expanded.delete(signature);
+        else state.expanded.add(signature);
+      });
+      return;
+    }
+
+    const {lensCardKind, lensCardAudience, lensCardSender, lensCardDetails} = button.dataset;
+    if (lensCardKind) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.lens.update(state => toggleKind(state, lensCardKind), {scroll: "bottom"});
+    } else if (lensCardAudience) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.lens.update(state => setAudienceFilter(state, lensCardAudience), {scroll: "bottom"});
+    } else if (lensCardSender) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.lens.update(state => toggleSenderQuery(state, lensCardSender), {scroll: "bottom"});
+    } else if (lensCardDetails) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.context.onOpenDetails?.(lensCardDetails);
+    }
   };
 }

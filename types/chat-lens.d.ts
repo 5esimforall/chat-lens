@@ -2,6 +2,8 @@ export type MessageKind = "chat" | "roll" | "usage" | "notice";
 
 export type AudienceMode = "public" | "gm" | "blind" | "self" | "whisper";
 
+export type AudienceFilter = "all" | "nonpublic" | "gm" | "blind" | "whisper";
+
 export type MessageStyle = "other" | "ooc" | "ic" | "emote";
 
 export interface RecordEnvironment {
@@ -60,10 +62,25 @@ export interface MessageRecord {
 
 export interface LensState {
   kinds: Set<MessageKind>;
+  excludeNotice: boolean;
   query: string;
-  privateOnly: boolean;
+  audience: AudienceFilter;
   merge: boolean;
   expanded: Set<string>;
+}
+
+export interface PeerJumpAction {
+  peerId: "rule-lens" | "event-trace" | "runtime-monitor";
+  label: string;
+  icon: string;
+  payload: Record<string, string>;
+}
+
+export interface PeerEnvironment {
+  systemId: string;
+  isModuleActive: (id: string) => boolean;
+  hasModule: (id: string) => boolean;
+  getPeerApi: (id: string) => { open?: (payload: Record<string, string>) => unknown } | null | undefined;
 }
 
 export interface RepeatGroup {

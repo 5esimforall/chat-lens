@@ -5,6 +5,8 @@
  */
 import {KINDS, SECTION_GAP_MS} from "./constants.mjs";
 
+/** @typedef {import('../../types/chat-lens.d.ts').AudienceFilter} AudienceFilter */
+/** @typedef {import('../../types/chat-lens.d.ts').AudienceMode} AudienceMode */
 /** @typedef {import('../../types/chat-lens.d.ts').LensEntry} LensEntry */
 /** @typedef {import('../../types/chat-lens.d.ts').LensModel} LensModel */
 /** @typedef {import('../../types/chat-lens.d.ts').LensState} LensState */
@@ -14,18 +16,36 @@ import {KINDS, SECTION_GAP_MS} from "./constants.mjs";
 
 /** @returns {LensState} */
 export function createLensState() {
-  return {kinds: new Set(), query: "", privateOnly: false, merge: true, expanded: new Set()};
+  return {kinds: new Set(), excludeNotice: false, query: "", audience: "all", merge: true, expanded: new Set()};
 }
 
 /** Whether the state narrows the log beyond merging repeats. */
 /** @param {LensState} state @returns {boolean} */
 export function isFiltering(state) {
-  return Boolean(state.kinds.size || queryTerms(state.query).length || state.privateOnly);
+  return Boolean(state.kinds.size || state.excludeNotice || queryTerms(state.query).length || (state.audience !== "all"));
+}
+
+/** Count active filter dimensions shown in the filter drawer badge (excluding the search query). */
+/** @param {LensState} state @returns {number} */
+export function activeFilterCount(state) {
+  return (state.kinds.size ? 1 : 0) + (state.excludeNotice ? 1 : 0) + (state.audience !== "all" ? 1 : 0);
 }
 
 /** @param {unknown} query @returns {string[]} */
 export function queryTerms(query) {
   return String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Whether a record's audience matches the active audience filter.
+ * @param {AudienceMode} mode
+ * @param {AudienceFilter} filter
+ * @returns {boolean}
+ */
+export function matchesAudience(mode, filter) {
+  if (filter === "all") return true;
+  if (filter === "nonpublic") return mode !== "public";
+  return mode === filter;
 }
 
 /**
@@ -52,8 +72,8 @@ export function groupRepeats(records) {
 
 /**
  * Apply the lens state to records.
- * Kind counts are faceted: each count reflects the query and privacy filters but not the kind
- * filter itself, so a chip shows how many messages selecting it would reveal.
+ * Kind counts are faceted: each count reflects the query and audience filters but not the kind
+ * or notice-exclusion filter itself, so a chip shows how many messages selecting it would reveal.
  * Repeats merge within the records that pass the filters, so a group never points at a hidden record.
  *
  * @param {MessageRecord[]} records  Oldest first.
@@ -66,10 +86,11 @@ export function applyLens(records, state) {
   /** @type {MessageRecord[]} */
   const matched = [];
   for (const record of records) {
-    if (state.privateOnly && (record.audience.mode === "public")) continue;
+    if (!matchesAudience(record.audience.mode, state.audience)) continue;
     if (!terms.every(term => record.haystack.includes(term))) continue;
     counts.all++;
     counts[record.kind] = (counts[record.kind] ?? 0) + 1;
+    if (state.excludeNotice && (record.kind === "notice")) continue;
     if (state.kinds.size && !state.kinds.has(record.kind)) continue;
     matched.push(record);
   }
@@ -117,15 +138,56 @@ export function sectionStarts(shown, dayOf, gap = SECTION_GAP_MS) {
  * @param {MessageKind | "all"} kind
  */
 export function toggleKind(state, kind) {
-  if (kind === "all") state.kinds.clear();
-  else if (state.kinds.has(kind)) state.kinds.delete(kind);
-  else state.kinds.add(kind);
+  if (kind === "all") {
+    state.kinds.clear();
+    state.excludeNotice = false;
+    return;
+  }
+  if (state.kinds.has(kind)) state.kinds.delete(kind);
+  else {
+    state.kinds.add(kind);
+    if (kind === "notice") state.excludeNotice = false;
+  }
   if (state.kinds.size === KINDS.length) state.kinds.clear();
+}
+
+/** Toggle one-click notice suppression without touching other selected kinds. */
+/** @param {LensState} state */
+export function toggleExcludeNotice(state) {
+  state.excludeNotice = !state.excludeNotice;
+  if (state.excludeNotice) state.kinds.delete("notice");
+}
+
+/** Select or clear an audience filter. */
+/**
+ * @param {LensState} state
+ * @param {AudienceFilter} filter
+ */
+export function setAudienceFilter(state, filter) {
+  state.audience = (filter === "all") || (state.audience === filter) ? "all" : filter;
+}
+
+/** Toggle the quick non-public shortcut button in the command bar. */
+/** @param {LensState} state */
+export function togglePrivateQuick(state) {
+  state.audience = state.audience === "all" ? "nonpublic" : "all";
+}
+
+/** Toggle filtering by a speaker alias in the search query. */
+/**
+ * @param {LensState} state
+ * @param {string} alias
+ */
+export function toggleSenderQuery(state, alias) {
+  const target = String(alias ?? "").trim();
+  if (!target) return;
+  state.query = state.query.trim().toLowerCase() === target.toLowerCase() ? "" : target;
 }
 
 /** @param {LensState} state */
 export function resetFilters(state) {
   state.kinds.clear();
+  state.excludeNotice = false;
   state.query = "";
-  state.privateOnly = false;
+  state.audience = "all";
 }

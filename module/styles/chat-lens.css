@@ -1,134 +1,695 @@
-/* ---------------------------------------- */
-/*  Filter bar                              */
-/* ---------------------------------------- */
+/* -------------------------------------------------------------------------- */
+/*  Chat Lens — Dual-Theme Tokens (UI Chrome vs Chat Card Surface)            */
+/* -------------------------------------------------------------------------- */
+
+/* UI Chrome (filter bar, section dividers, details dialog): dark Foundry UI by default. */
+.chat-lens-bar,
+.chat-lens-section,
+.chat-lens-details-dialog {
+  --cl-accent: var(--color-warm-1, #ee9b3a);
+  --cl-bg: color-mix(in srgb, var(--color-cool-5, #0b0a13) 86%, transparent);
+  --cl-bg-elevated: color-mix(in srgb, var(--color-cool-4, #15151e) 92%, black);
+  --cl-input-bg: color-mix(in srgb, var(--color-cool-5, #0b0a13) 95%, black);
+  --cl-text: var(--color-text-primary, #e6ecf0);
+  --cl-text-2: var(--color-text-secondary, #a9b6c4);
+  --cl-text-3: var(--color-text-subtle, #7b8898);
+  --cl-border: rgba(255, 255, 255, 0.12);
+  --cl-border-strong: rgba(255, 255, 255, 0.24);
+  --cl-hover: rgba(255, 255, 255, 0.06);
+
+  --cl-kind-chat: #6ba3e8;
+  --cl-kind-roll: #a78bfa;
+  --cl-kind-usage: #eab052;
+  --cl-kind-notice: #8b95a5;
+
+  --cl-aud-gm: #f07b67;
+  --cl-aud-gm-bg: rgba(240, 123, 103, 0.16);
+  --cl-aud-gm-bd: rgba(240, 123, 103, 0.44);
+  --cl-aud-blind: #b392ff;
+  --cl-aud-blind-bg: rgba(179, 146, 255, 0.16);
+  --cl-aud-blind-bd: rgba(179, 146, 255, 0.44);
+  --cl-aud-whisper: #4fd1c5;
+  --cl-aud-whisper-bg: rgba(79, 209, 197, 0.15);
+  --cl-aud-whisper-bd: rgba(79, 209, 197, 0.42);
+  --cl-aud-self: #9aa7b8;
+  --cl-aud-self-bg: rgba(154, 167, 184, 0.15);
+  --cl-aud-self-bd: rgba(154, 167, 184, 0.34);
+}
+
+/* Light Foundry UI override for bar, section dividers, and details dialog. */
+body.theme-light .chat-lens-bar,
+.theme-light .chat-lens-bar,
+.chat-lens-bar.theme-light,
+body.theme-light .chat-lens-section,
+.theme-light .chat-lens-section,
+body.theme-light .chat-lens-details-dialog,
+.theme-light .chat-lens-details-dialog,
+.chat-lens-details-dialog.theme-light {
+  --cl-accent: #c46814;
+  --cl-bg: color-mix(in srgb, #ede8dc 92%, transparent);
+  --cl-bg-elevated: #f9f6ee;
+  --cl-input-bg: #fcfaf4;
+  --cl-text: #1f1c16;
+  --cl-text-2: #544e43;
+  --cl-text-3: #746c5d;
+  --cl-border: rgba(58, 46, 30, 0.16);
+  --cl-border-strong: rgba(58, 46, 30, 0.32);
+  --cl-hover: rgba(45, 36, 20, 0.06);
+
+  --cl-kind-chat: #2e5f9e;
+  --cl-kind-roll: #6842b5;
+  --cl-kind-usage: #a86512;
+  --cl-kind-notice: #66635b;
+
+  --cl-aud-gm: #b23225;
+  --cl-aud-gm-bg: rgba(178, 50, 37, 0.11);
+  --cl-aud-gm-bd: rgba(178, 50, 37, 0.36);
+  --cl-aud-blind: #6038b8;
+  --cl-aud-blind-bg: rgba(96, 56, 184, 0.11);
+  --cl-aud-blind-bd: rgba(96, 56, 184, 0.36);
+  --cl-aud-whisper: #0f7068;
+  --cl-aud-whisper-bg: rgba(15, 112, 104, 0.11);
+  --cl-aud-whisper-bd: rgba(15, 112, 104, 0.35);
+  --cl-aud-self: #565b63;
+  --cl-aud-self-bg: rgba(86, 91, 99, 0.11);
+  --cl-aud-self-bd: rgba(86, 91, 99, 0.32);
+}
+
+/* Explicit dark UI override when a container forces .theme-dark inside body.theme-light. */
+body.theme-light .theme-dark .chat-lens-bar,
+.theme-dark .chat-lens-bar,
+.chat-lens-bar.theme-dark,
+body.theme-light .theme-dark .chat-lens-section,
+.theme-dark .chat-lens-section,
+body.theme-light .chat-lens-details-dialog.theme-dark,
+.theme-dark .chat-lens-details-dialog,
+.chat-lens-details-dialog.theme-dark {
+  --cl-accent: var(--color-warm-1, #ee9b3a);
+  --cl-bg: color-mix(in srgb, var(--color-cool-5, #0b0a13) 86%, transparent);
+  --cl-bg-elevated: color-mix(in srgb, var(--color-cool-4, #15151e) 92%, black);
+  --cl-input-bg: color-mix(in srgb, var(--color-cool-5, #0b0a13) 95%, black);
+  --cl-text: var(--color-text-primary, #e6ecf0);
+  --cl-text-2: var(--color-text-secondary, #a9b6c4);
+  --cl-text-3: var(--color-text-subtle, #7b8898);
+  --cl-border: rgba(255, 255, 255, 0.12);
+  --cl-border-strong: rgba(255, 255, 255, 0.24);
+  --cl-hover: rgba(255, 255, 255, 0.06);
+
+  --cl-kind-chat: #6ba3e8;
+  --cl-kind-roll: #a78bfa;
+  --cl-kind-usage: #eab052;
+  --cl-kind-notice: #8b95a5;
+
+  --cl-aud-gm: #f07b67;
+  --cl-aud-gm-bg: rgba(240, 123, 103, 0.16);
+  --cl-aud-gm-bd: rgba(240, 123, 103, 0.44);
+  --cl-aud-blind: #b392ff;
+  --cl-aud-blind-bg: rgba(179, 146, 255, 0.16);
+  --cl-aud-blind-bd: rgba(179, 146, 255, 0.44);
+  --cl-aud-whisper: #4fd1c5;
+  --cl-aud-whisper-bg: rgba(79, 209, 197, 0.15);
+  --cl-aud-whisper-bd: rgba(79, 209, 197, 0.42);
+  --cl-aud-self: #9aa7b8;
+  --cl-aud-self-bg: rgba(154, 167, 184, 0.15);
+  --cl-aud-self-bd: rgba(154, 167, 184, 0.34);
+}
+
+/*
+ * Chat Card Surface: Foundry V13 core and dnd5e render .chat-message on light parchment by default,
+ * even when body uses .theme-dark. Cards therefore default to parchment-calibrated ink and only
+ * adopt dark-surface tokens when the card or log container explicitly uses .theme-dark.
+ */
+.chat-message[data-chat-lens-kind] {
+  --cl-accent: #c46814;
+  --cl-card-text: #1f1c16;
+  --cl-card-text-2: #544e43;
+  --cl-card-text-3: #6e6658;
+  --cl-card-border: rgba(58, 46, 30, 0.18);
+  --cl-card-border-strong: rgba(58, 46, 30, 0.34);
+  --cl-card-pill-bg: rgba(255, 255, 255, 0.65);
+  --cl-card-hover: rgba(45, 36, 20, 0.08);
+  --cl-stack-bg: #ebe5d6;
+
+  --cl-kind-chat: #2e5f9e;
+  --cl-kind-roll: #6842b5;
+  --cl-kind-usage: #a86512;
+  --cl-kind-notice: #636058;
+
+  --cl-aud-gm: #b23225;
+  --cl-aud-gm-bg: rgba(178, 50, 37, 0.11);
+  --cl-aud-gm-bd: rgba(178, 50, 37, 0.36);
+  --cl-aud-blind: #6038b8;
+  --cl-aud-blind-bg: rgba(96, 56, 184, 0.11);
+  --cl-aud-blind-bd: rgba(96, 56, 184, 0.36);
+  --cl-aud-whisper: #0f7068;
+  --cl-aud-whisper-bg: rgba(15, 112, 104, 0.11);
+  --cl-aud-whisper-bd: rgba(15, 112, 104, 0.35);
+  --cl-aud-self: #565b63;
+  --cl-aud-self-bg: rgba(86, 91, 99, 0.11);
+  --cl-aud-self-bd: rgba(86, 91, 99, 0.32);
+}
+
+.chat-message[data-chat-lens-kind].theme-dark,
+.themed.theme-dark .chat-message[data-chat-lens-kind],
+.chat-log.theme-dark .chat-message[data-chat-lens-kind] {
+  --cl-accent: var(--color-warm-1, #ee9b3a);
+  --cl-card-text: #e6ecf0;
+  --cl-card-text-2: #a9b6c4;
+  --cl-card-text-3: #7b8898;
+  --cl-card-border: rgba(255, 255, 255, 0.12);
+  --cl-card-border-strong: rgba(255, 255, 255, 0.24);
+  --cl-card-pill-bg: rgba(30, 32, 48, 0.85);
+  --cl-card-hover: rgba(255, 255, 255, 0.08);
+  --cl-stack-bg: #171822;
+
+  --cl-kind-chat: #6ba3e8;
+  --cl-kind-roll: #a78bfa;
+  --cl-kind-usage: #eab052;
+  --cl-kind-notice: #8b95a5;
+
+  --cl-aud-gm: #f07b67;
+  --cl-aud-gm-bg: rgba(240, 123, 103, 0.16);
+  --cl-aud-gm-bd: rgba(240, 123, 103, 0.44);
+  --cl-aud-blind: #b392ff;
+  --cl-aud-blind-bg: rgba(179, 146, 255, 0.16);
+  --cl-aud-blind-bd: rgba(179, 146, 255, 0.44);
+  --cl-aud-whisper: #4fd1c5;
+  --cl-aud-whisper-bg: rgba(79, 209, 197, 0.15);
+  --cl-aud-whisper-bd: rgba(79, 209, 197, 0.42);
+  --cl-aud-self: #9aa7b8;
+  --cl-aud-self-bg: rgba(154, 167, 184, 0.15);
+  --cl-aud-self-bd: rgba(154, 167, 184, 0.34);
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Filter Bar & Expandable Drawer                                            */
+/* -------------------------------------------------------------------------- */
 
 .chat-lens-bar {
-  --chat-lens-accent: var(--color-warm-1, #ff6400);
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px 4px;
-  border-bottom: 1px solid var(--color-light-6, rgba(255, 255, 255, 0.12));
+  gap: 5px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--cl-border);
+  background: var(--cl-bg);
+  color: var(--cl-text);
   font-size: var(--font-size-12, 12px);
   /* The interface layer passes pointer events through unless a region opts in, as the chat scroll does. */
   pointer-events: auto;
 }
 
-.chat-lens-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
+.chat-lens-bar[hidden],
+.chat-lens-bar [hidden] {
+  display: none !important;
 }
 
 .chat-lens-bar button {
   min-height: 0;
   margin: 0;
-  font-size: inherit;
+  font: inherit;
   line-height: 1.2;
+  box-shadow: none;
+}
+
+.chat-lens-command-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-lens-search-wrap {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px 0 8px;
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  background: var(--cl-input-bg);
+  color: var(--cl-text-3);
+  transition: border-color 120ms ease;
+}
+
+.chat-lens-search-wrap:focus-within {
+  border-color: var(--cl-accent);
+  color: var(--cl-text-2);
+}
+
+.chat-lens-search-wrap > i {
+  flex: none;
+  font-size: 11px;
+}
+
+.chat-lens-search {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--cl-text);
+  font-size: 11.5px;
+}
+
+.chat-lens-search::placeholder {
+  color: var(--cl-text-3);
+}
+
+.chat-lens-search:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.chat-lens-search-clear {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--cl-text-3);
+  cursor: var(--cursor-pointer, pointer);
+}
+
+.chat-lens-search-clear:hover {
+  background: var(--cl-hover);
+  color: var(--cl-text);
+}
+
+.chat-lens-drawer-toggle,
+.chat-lens-private-btn {
+  flex: none;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 7px;
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  background: var(--cl-bg-elevated);
+  color: var(--cl-text-2);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: var(--cursor-pointer, pointer);
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.chat-lens-private-btn {
+  width: 28px;
+  padding: 0;
+}
+
+.chat-lens-drawer-toggle:hover,
+.chat-lens-private-btn:hover {
+  border-color: var(--cl-border-strong);
+  color: var(--cl-text);
+}
+
+.chat-lens-drawer-toggle.is-active {
+  border-color: color-mix(in srgb, var(--cl-accent) 70%, transparent);
+  background: color-mix(in srgb, var(--cl-accent) 16%, transparent);
+  color: var(--cl-text);
+  font-weight: 600;
+}
+
+.chat-lens-private-btn[aria-pressed="true"] {
+  border-color: var(--cl-aud-gm-bd);
+  background: var(--cl-aud-gm-bg);
+  color: var(--cl-aud-gm);
+}
+
+.chat-lens-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--cl-accent);
+  color: #140f08;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Expandable Drawer */
+.chat-lens-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 7px 8px;
+  border: 1px solid var(--cl-border);
+  border-radius: 7px;
+  background: var(--cl-bg-elevated);
+}
+
+.chat-lens-drawer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chat-lens-drawer-section + .chat-lens-drawer-section,
+.chat-lens-drawer-row {
+  padding-top: 6px;
+  border-top: 1px solid var(--cl-border);
+}
+
+.chat-lens-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.chat-lens-drawer-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--cl-text-3);
+}
+
+.chat-lens-exclude-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--cl-text-2);
+  cursor: var(--cursor-pointer, pointer);
+}
+
+.chat-lens-exclude-toggle:has(input:checked) {
+  color: var(--cl-accent);
+  font-weight: 600;
+}
+
+.chat-lens-exclude-checkbox {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--cl-accent);
+  cursor: var(--cursor-pointer, pointer);
+}
+
+.chat-lens-kind-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
 }
 
 .chat-lens-chip {
-  display: inline-flex;
-  flex: 1 1 0;
+  --chip-tint: var(--cl-accent);
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: auto;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
   min-width: 0;
-  height: 24px;
-  padding: 0 4px;
-  border: 1px solid var(--color-light-6, rgba(255, 255, 255, 0.15));
-  border-radius: 12px;
+  height: 25px;
+  padding: 0 7px;
+  border: 1px solid var(--cl-border);
+  border-radius: 5px;
   background: transparent;
-  color: var(--color-text-secondary);
+  color: var(--cl-text-2);
+  font-size: 11px;
   white-space: nowrap;
+  cursor: var(--cursor-pointer, pointer);
+}
+
+.chat-lens-chip[data-kind="chat"] { --chip-tint: var(--cl-kind-chat); }
+.chat-lens-chip[data-kind="roll"] { --chip-tint: var(--cl-kind-roll); }
+.chat-lens-chip[data-kind="usage"] { --chip-tint: var(--cl-kind-usage); }
+.chat-lens-chip[data-kind="notice"] { --chip-tint: var(--cl-kind-notice); }
+
+.chat-lens-chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.chat-lens-chip-main > i {
+  flex: none;
+  color: var(--chip-tint);
+  font-size: 10.5px;
+}
+
+.chat-lens-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chat-lens-chip-count {
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
-  opacity: 0.75;
+  opacity: 0.78;
 }
 
 .chat-lens-chip.empty:not([aria-pressed="true"]) {
   opacity: 0.45;
 }
 
-.chat-lens-chip[aria-pressed="true"],
-.chat-lens-toggle[aria-pressed="true"] {
-  border-color: var(--chat-lens-accent);
-  background: color-mix(in srgb, var(--chat-lens-accent) 22%, transparent);
-  color: var(--color-text-primary);
+.chat-lens-chip:hover {
+  border-color: var(--cl-border-strong);
+  color: var(--cl-text);
 }
 
-.chat-lens-tools {
+.chat-lens-chip[aria-pressed="true"] {
+  border-color: var(--chip-tint);
+  background: color-mix(in srgb, var(--chip-tint) 18%, transparent);
+  color: var(--cl-text);
+  font-weight: 600;
+}
+
+.chat-lens-audience-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.chat-lens-aud-pill {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--cl-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cl-text-2);
+  font-size: 10.5px;
+  cursor: var(--cursor-pointer, pointer);
+}
+
+.chat-lens-aud-pill:hover {
+  border-color: var(--cl-border-strong);
+  color: var(--cl-text);
+}
+
+.chat-lens-aud-pill[aria-pressed="true"] {
+  border-color: var(--cl-accent);
+  background: color-mix(in srgb, var(--cl-accent) 18%, transparent);
+  color: var(--cl-text);
+  font-weight: 600;
+}
+
+.chat-lens-drawer-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
 }
 
-.chat-lens-search {
-  flex: 1;
-  min-width: 0;
-  height: 26px;
+.chat-lens-drawer-row-label {
+  color: var(--cl-text-2);
 }
 
-.chat-lens-toggle {
-  flex: none;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 1px solid var(--color-light-6, rgba(255, 255, 255, 0.15));
-  border-radius: 4px;
+.chat-lens-merge-pill {
+  height: 21px;
+  padding: 0 8px;
+  border: 1px solid var(--cl-border);
+  border-radius: 999px;
   background: transparent;
-  color: var(--color-text-secondary);
+  color: var(--cl-text-3);
+  font-size: 10.5px;
+  cursor: var(--cursor-pointer, pointer);
 }
 
+.chat-lens-merge-pill[aria-pressed="true"] {
+  border-color: var(--cl-accent);
+  background: color-mix(in srgb, var(--cl-accent) 16%, transparent);
+  color: var(--cl-text);
+  font-weight: 600;
+}
+
+/* Contextual Status Strip */
 .chat-lens-status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 8px;
-  min-height: 18px;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-11, 11px);
+  gap: 4px 6px;
+  font-size: 10.5px;
+  color: var(--cl-text-2);
 }
 
 .chat-lens-summary {
   font-variant-numeric: tabular-nums;
+  color: var(--cl-accent);
+  font-weight: 600;
 }
 
-.chat-lens-bar.filtering .chat-lens-summary {
-  color: var(--chat-lens-accent);
+.chat-lens-merged-pill,
+.chat-lens-load-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  cursor: var(--cursor-pointer, pointer);
 }
 
-.chat-lens-command {
-  width: auto;
-  height: auto;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--color-text-hyperlink, var(--chat-lens-accent));
+.chat-lens-merged-pill {
+  border: 1px solid var(--cl-border);
+  background: var(--cl-bg-elevated);
+  color: var(--cl-text-2);
+}
+
+.chat-lens-merged-pill:hover {
+  border-color: var(--cl-border-strong);
+  color: var(--cl-text);
+}
+
+.chat-lens-load-pill {
+  border: 1px solid color-mix(in srgb, var(--cl-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--cl-accent) 14%, transparent);
+  color: var(--cl-accent);
+  font-weight: 600;
+}
+
+.chat-lens-load-pill:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.chat-lens-reset-link {
+  margin-left: auto;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--cl-text-3);
+  font-size: 10.5px;
   text-decoration: underline;
   cursor: var(--cursor-pointer, pointer);
 }
 
-.chat-lens-command:disabled {
-  opacity: 0.6;
-  text-decoration: none;
+.chat-lens-reset-link:hover {
+  color: var(--cl-text);
 }
 
-/* ---------------------------------------- */
-/*  Message cards                           */
-/* ---------------------------------------- */
+/* Empty / Unloaded Guidance Banner */
+.chat-lens-empty-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 9px;
+  border: 1px dashed color-mix(in srgb, var(--cl-accent) 55%, var(--cl-border-strong));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--cl-accent) 8%, var(--cl-bg-elevated));
+}
+
+.chat-lens-empty-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cl-text);
+}
+
+.chat-lens-empty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--cl-text-2);
+}
+
+.chat-lens-empty-action {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--cl-border);
+  border-radius: 5px;
+  background: var(--cl-bg-elevated);
+  color: var(--cl-text);
+  font-size: 10.5px;
+  cursor: var(--cursor-pointer, pointer);
+}
+
+.chat-lens-empty-action.is-primary {
+  border-color: color-mix(in srgb, var(--cl-accent) 70%, transparent);
+  background: color-mix(in srgb, var(--cl-accent) 18%, transparent);
+  color: var(--cl-accent);
+  font-weight: 600;
+}
+
+.chat-lens-empty-action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Message Cards & Section Dividers                                          */
+/* -------------------------------------------------------------------------- */
 
 .chat-log > .message[data-chat-lens-hidden] {
   display: none !important;
 }
 
+/* Semantic left rail without touching ::before (used by system textures such as dnd5e). */
+.chat-log > .message[data-chat-lens-kind] {
+  --cl-rail: var(--cl-kind-chat);
+  border-inline-start: 3px solid var(--cl-rail);
+}
+
+.chat-log > .message[data-chat-lens-kind="chat"] { --cl-rail: var(--cl-kind-chat); }
+.chat-log > .message[data-chat-lens-kind="roll"] { --cl-rail: var(--cl-kind-roll); }
+.chat-log > .message[data-chat-lens-kind="usage"] { --cl-rail: var(--cl-kind-usage); }
+.chat-log > .message[data-chat-lens-kind="notice"] { --cl-rail: var(--cl-kind-notice); }
+
+/* Non-public cards highlight their audience border color for immediate GM scannability. */
+.chat-log > .message[data-chat-lens-audience="gm"] { --cl-rail: var(--cl-aud-gm); }
+.chat-log > .message[data-chat-lens-audience="blind"] { --cl-rail: var(--cl-aud-blind); }
+.chat-log > .message[data-chat-lens-audience="whisper"] { --cl-rail: var(--cl-aud-whisper); }
+.chat-log > .message[data-chat-lens-audience="self"] { --cl-rail: var(--cl-aud-self); }
+
+/* Subtle de-emphasis for routine notices */
+.chat-log > .message[data-chat-lens-kind="notice"] {
+  opacity: 0.92;
+}
+
+/* Stacked deck edges on collapsed repeated notices */
+.chat-log > .message[data-chat-lens-stacked="true"]:not(.deleting) {
+  margin-bottom: 10px;
+  box-shadow:
+    0 3px 0 -1px var(--cl-stack-bg),
+    0 3px 0 0 var(--cl-card-border-strong),
+    0 6px 0 -2px var(--cl-stack-bg),
+    0 6px 0 -1px var(--cl-card-border);
+}
+
+/* Section dividers (pill + flanking rules, placed inside card above top edge) */
 .chat-scroll .chat-log > .message[data-chat-lens-section] {
   position: relative;
-  margin-top: 26px;
+  margin-top: 28px;
   overflow: visible;
 }
 
@@ -136,118 +697,509 @@
   position: absolute;
   left: -2px;
   right: -2px;
-  bottom: calc(100% + 6px);
-  padding-top: 4px;
-  border-top: 1px solid var(--color-light-5, rgba(255, 255, 255, 0.25));
-  color: var(--color-light-3, #d0cdc6);
+  bottom: calc(100% + 7px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--cl-text-3);
   font-size: var(--font-size-11, 11px);
-  letter-spacing: 0.03em;
-  text-align: center;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   pointer-events: none;
 }
 
+.chat-scroll .chat-log > .message > .chat-lens-section::before,
+.chat-scroll .chat-log > .message > .chat-lens-section::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--cl-border-strong));
+}
+
+.chat-scroll .chat-log > .message > .chat-lens-section::after {
+  background: linear-gradient(270deg, transparent, var(--cl-border-strong));
+}
+
+.chat-lens-section-label {
+  padding: 1px 8px;
+  border: 1px solid var(--cl-border);
+  border-radius: 999px;
+  background: var(--cl-bg-elevated);
+  white-space: nowrap;
+}
+
+/* Card Micro-Ribbon */
 .chat-lens-meta {
-  --chat-lens-tint: #6f6a60;
   /* Stack above card backgrounds such as the dnd5e texture, which covers the card with ::before. */
   position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 3px 6px;
-  margin: 2px 0 4px;
+  margin: 2px 0 5px;
   font-family: var(--font-body, inherit);
-  font-size: var(--font-size-11, 11px);
+  font-size: 10.5px;
   line-height: 1.4;
-  color: var(--color-text-secondary, #5c5a55);
+  color: var(--cl-card-text-3);
 }
 
-.chat-lens-kind,
-.chat-lens-audience,
-.chat-lens-repeat {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  max-width: 100%;
-  padding: 0 5px;
-  border-radius: 3px;
-  white-space: nowrap;
+.chat-lens-meta button {
+  width: auto;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  font: inherit;
+  line-height: inherit;
+  box-shadow: none;
+  cursor: var(--cursor-pointer, pointer);
 }
 
 .chat-lens-kind {
-  background: color-mix(in srgb, var(--chat-lens-tint) 16%, transparent);
-  color: color-mix(in srgb, var(--chat-lens-tint) 85%, black);
+  --kind-tint: var(--cl-kind-notice);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px 0 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--kind-tint);
   font-weight: 600;
+  white-space: nowrap;
 }
 
-.chat-lens-kind[data-kind="chat"] { --chat-lens-tint: #3f6fb0; }
-.chat-lens-kind[data-kind="roll"] { --chat-lens-tint: #7451b3; }
-.chat-lens-kind[data-kind="usage"] { --chat-lens-tint: #a8691c; }
-.chat-lens-kind[data-kind="notice"] { --chat-lens-tint: #6f6a60; }
+.chat-lens-kind[data-kind="chat"] { --kind-tint: var(--cl-kind-chat); }
+.chat-lens-kind[data-kind="roll"] { --kind-tint: var(--cl-kind-roll); }
+.chat-lens-kind[data-kind="usage"] { --kind-tint: var(--cl-kind-usage); }
+.chat-lens-kind[data-kind="notice"] { --kind-tint: var(--cl-kind-notice); }
 
-.chat-lens-audience[data-audience="public"] {
-  padding: 0 2px;
-  opacity: 0.55;
+button.chat-lens-kind:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
-.chat-lens-audience:not([data-audience="public"]) {
-  border: 1px solid color-mix(in srgb, #b3302b 55%, transparent);
-  color: #9c2a25;
-  font-weight: 600;
+.chat-lens-kind-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
 }
+
+/* 4-Hue Private Audience Badges */
+.chat-lens-audience {
+  --aud-fg: var(--cl-aud-gm);
+  --aud-bg: var(--cl-aud-gm-bg);
+  --aud-bd: var(--cl-aud-gm-bd);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 165px;
+  height: 17px;
+  padding: 0 5px;
+  border: 1px solid var(--aud-bd);
+  border-radius: 4px;
+  background: var(--aud-bg);
+  color: var(--aud-fg);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.chat-lens-audience[data-audience="gm"] { --aud-fg: var(--cl-aud-gm); --aud-bg: var(--cl-aud-gm-bg); --aud-bd: var(--cl-aud-gm-bd); }
+.chat-lens-audience[data-audience="blind"] { --aud-fg: var(--cl-aud-blind); --aud-bg: var(--cl-aud-blind-bg); --aud-bd: var(--cl-aud-blind-bd); }
+.chat-lens-audience[data-audience="whisper"] { --aud-fg: var(--cl-aud-whisper); --aud-bg: var(--cl-aud-whisper-bg); --aud-bd: var(--cl-aud-whisper-bd); }
+.chat-lens-audience[data-audience="self"] { --aud-fg: var(--cl-aud-self); --aud-bg: var(--cl-aud-self-bg); --aud-bd: var(--cl-aud-self-bd); }
 
 .chat-lens-audience > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+button.chat-lens-audience:hover {
+  filter: brightness(0.95);
+}
+
+/* Repeat Stack Pill */
 .chat-lens-meta .chat-lens-repeat {
   flex: none;
-  width: auto;
-  height: auto;
-  border: 1px solid color-mix(in srgb, var(--chat-lens-tint) 50%, transparent);
-  background: color-mix(in srgb, var(--chat-lens-tint) 10%, transparent);
-  color: inherit;
-  font-size: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 17px;
+  padding: 0 6px;
+  border: 1px solid var(--cl-card-border-strong);
+  border-radius: 999px;
+  background: var(--cl-card-pill-bg);
+  color: var(--cl-card-text-2);
+  font-size: 10px;
   font-weight: 700;
-  line-height: inherit;
   font-variant-numeric: tabular-nums;
-  cursor: var(--cursor-pointer, pointer);
+  white-space: nowrap;
+}
+
+.chat-lens-meta .chat-lens-repeat > i {
+  font-size: 8.5px;
+  transition: transform 140ms ease;
 }
 
 .chat-lens-meta .chat-lens-repeat[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--chat-lens-tint) 28%, transparent);
+  border-color: var(--cl-accent);
+  background: color-mix(in srgb, var(--cl-accent) 18%, var(--cl-card-pill-bg));
+  color: var(--cl-accent);
+}
+
+.chat-lens-meta .chat-lens-repeat[aria-pressed="true"] > i {
+  transform: rotate(180deg);
+}
+
+.chat-lens-meta-end {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-lens-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.chat-message:hover .chat-lens-card-actions,
+.chat-message:focus-within .chat-lens-card-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .chat-lens-card-actions {
+    opacity: 1;
+  }
+}
+
+.chat-lens-meta .chat-lens-card-action {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--cl-card-text-3);
+  font-size: 10.5px;
+}
+
+.chat-lens-meta .chat-lens-card-action:hover {
+  background: var(--cl-card-hover);
+  color: var(--cl-card-text);
 }
 
 .chat-lens-time {
-  margin-left: auto;
   font-variant-numeric: tabular-nums;
+  color: var(--cl-card-text-3);
 }
 
-/* Notification cards are transient alerts; keep their meta line to kind and audience. */
+/* Notification cards are transient alerts; keep their meta line quiet and non-interactive. */
 #chat-notifications .chat-lens-time,
-#chat-notifications .chat-lens-repeat {
+#chat-notifications .chat-lens-repeat,
+#chat-notifications .chat-lens-card-actions,
+#chat-notifications .chat-lens-meta-end {
   display: none;
 }
 
-/* ---------------------------------------- */
-/*  Details dialog                          */
-/* ---------------------------------------- */
+/* -------------------------------------------------------------------------- */
+/*  Structured Details Inspector Dialog                                       */
+/* -------------------------------------------------------------------------- */
 
-.chat-lens-details {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 4px 12px;
-  margin: 0;
+.chat-lens-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--cl-text);
+  font-size: 12px;
 }
 
-.chat-lens-details dt {
-  color: var(--color-text-secondary);
+.chat-lens-inspector button {
+  min-height: 0;
+  margin: 0;
+  font: inherit;
+  box-shadow: none;
+}
+
+.chat-lens-detail-hero {
+  --hero-tint: var(--cl-kind-notice);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border: 1px solid var(--cl-border);
+  border-inline-start: 3px solid var(--hero-tint);
+  border-radius: 7px;
+  background: var(--cl-bg-elevated);
+}
+
+.chat-lens-detail-hero[data-kind="chat"] { --hero-tint: var(--cl-kind-chat); }
+.chat-lens-detail-hero[data-kind="roll"] { --hero-tint: var(--cl-kind-roll); }
+.chat-lens-detail-hero[data-kind="usage"] { --hero-tint: var(--cl-kind-usage); }
+.chat-lens-detail-hero[data-kind="notice"] { --hero-tint: var(--cl-kind-notice); }
+
+.chat-lens-detail-hero-top,
+.chat-lens-detail-hero-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chat-lens-detail-alias {
+  margin: 0;
+  border: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--cl-text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-lens-detail-audience {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--cl-border);
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--cl-text-2);
+  white-space: nowrap;
+}
+
+.chat-lens-detail-audience[data-audience="gm"] { border-color: var(--cl-aud-gm-bd); background: var(--cl-aud-gm-bg); color: var(--cl-aud-gm); }
+.chat-lens-detail-audience[data-audience="blind"] { border-color: var(--cl-aud-blind-bd); background: var(--cl-aud-blind-bg); color: var(--cl-aud-blind); }
+.chat-lens-detail-audience[data-audience="whisper"] { border-color: var(--cl-aud-whisper-bd); background: var(--cl-aud-whisper-bg); color: var(--cl-aud-whisper); }
+.chat-lens-detail-audience[data-audience="self"] { border-color: var(--cl-aud-self-bd); background: var(--cl-aud-self-bg); color: var(--cl-aud-self); }
+
+.chat-lens-detail-hero-sub {
+  font-size: 11px;
+  color: var(--cl-text-3);
+  flex-wrap: wrap;
+}
+
+.chat-lens-copy-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--cl-border);
+  border-radius: 4px;
+  background: var(--cl-input-bg);
+  color: var(--cl-text-2);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  cursor: var(--cursor-pointer, pointer);
+}
+
+.chat-lens-copy-id:hover {
+  border-color: var(--cl-accent);
+  color: var(--cl-text);
+}
+
+.chat-lens-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.chat-lens-detail-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  background: var(--cl-bg-elevated);
+}
+
+.chat-lens-detail-kv--wide {
+  grid-column: 1 / -1;
+}
+
+.chat-lens-detail-k {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--cl-text-3);
+}
+
+.chat-lens-detail-v {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cl-text);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.chat-lens-detail-rolls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-lens-detail-roll {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--cl-kind-roll) 35%, var(--cl-border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--cl-kind-roll) 9%, transparent);
+}
+
+.chat-lens-detail-roll-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chat-lens-detail-formula {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  color: var(--cl-text);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.chat-lens-detail-total {
+  padding: 2px 9px;
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  background: var(--cl-bg-elevated);
+  color: var(--cl-kind-roll);
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-lens-detail-concealed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 1px dashed var(--cl-aud-blind-bd);
+  border-radius: 6px;
+  background: var(--cl-aud-blind-bg);
+  color: var(--cl-aud-blind);
+  font-size: 11.5px;
   font-weight: 600;
 }
 
-.chat-lens-details dd {
+.chat-lens-detail-repeat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  background: var(--cl-bg-elevated);
+}
+
+.chat-lens-detail-excerpt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  background: var(--cl-input-bg);
+}
+
+.chat-lens-detail-text {
   margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--cl-text-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+.chat-lens-detail-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--cl-border);
+}
+
+.chat-lens-flag-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-lens-flag-pill {
+  padding: 1px 7px;
+  border: 1px solid var(--cl-border);
+  border-radius: 999px;
+  background: var(--cl-bg-elevated);
+  color: var(--cl-text);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+}
+
+.chat-lens-flag-pill[data-scope="core"] {
+  color: var(--cl-text-3);
+}
+
+.chat-lens-detail-empty {
+  font-size: 11px;
+  color: var(--cl-text-3);
+}
+
+.chat-lens-details-peers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.chat-lens-peer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--cl-border-strong);
+  border-radius: 5px;
+  background: var(--cl-bg-elevated);
+  color: var(--cl-text-2);
+  font-size: 11px;
+  cursor: var(--cursor-pointer, pointer);
+}
+
+.chat-lens-peer-btn:hover {
+  border-color: var(--cl-accent);
+  color: var(--cl-text);
+}
+
+.chat-lens-peer-btn[data-lens-peer="rule-lens"] {
+  border-color: color-mix(in srgb, var(--cl-accent) 48%, var(--cl-border));
+  background: color-mix(in srgb, var(--cl-accent) 12%, var(--cl-bg-elevated));
+  color: var(--cl-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-lens-search-wrap,
+  .chat-lens-drawer-toggle,
+  .chat-lens-private-btn,
+  .chat-lens-meta .chat-lens-repeat > i,
+  .chat-lens-card-actions {
+    transition: none;
+  }
 }

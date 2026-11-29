@@ -22,7 +22,7 @@ export interface RawChatMessage {
   isRoll?: boolean;
   isContentVisible?: boolean;
   blind?: boolean;
-  whisper?: string[] | null;
+  whisper?: ReadonlyArray<string | null> | null;
   flavor?: string | null;
   content?: string | null;
   author?: { id?: string | null; name?: string | null } | null;
@@ -33,8 +33,14 @@ export interface RawChatMessage {
     alias?: string | null;
   } | null;
   speakerActor?: { name?: string | null } | null;
-  rolls?: Array<{ formula?: unknown; total?: unknown }> | null;
+  rolls?: ReadonlyArray<{ formula?: unknown; total?: unknown }> | null;
   flags?: Record<string, Record<string, unknown> | undefined> | null;
+}
+
+export interface ChatMessageLike extends Omit<RawChatMessage, "id"> {
+  id: string | null;
+  visible?: boolean;
+  _stats?: { modifiedTime?: number | null } | null;
 }
 
 export interface MessageAudience {
@@ -104,6 +110,14 @@ export interface LensModel {
   matched: number;
   shown: number;
   merged: number;
+}
+
+export interface ChatLensModel {
+  list: MessageRecord[];
+  records: Map<string, MessageRecord>;
+  index: Map<string, number>;
+  repeats: Map<string, RepeatGroup>;
+  lens: LensModel;
 }
 
 export interface ChatClock {

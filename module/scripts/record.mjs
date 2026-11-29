@@ -54,7 +54,7 @@ export function classify(message, {systemId, hasCharacter, authorName}) {
  * @returns {MessageAudience}
  */
 export function audienceOf(message, authorId, env) {
-  const ids = [...new Set((message.whisper ?? []).filter(Boolean))];
+  const ids = [...new Set((message.whisper ?? []).filter(id => typeof id === "string").filter(Boolean))];
   const recipients = ids.map(id => ({id, name: env.user(id)?.name ?? null}));
   if (!ids.length) return {mode: "public", recipients};
   if (message.blind) return {mode: "blind", recipients};

@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * LogView binds the lens to one rendered chat log: the sidebar log, its popout, or the
  * notification stack. It only adds attributes and a meta line to cards the chat log rendered,
@@ -9,6 +10,13 @@ import {
   setAudienceFilter, toggleExcludeNotice, toggleKind, togglePrivateQuick, toggleSenderQuery
 } from "./lens.mjs";
 
+/** @typedef {import('../../types/chat-lens.d.ts').AudienceFilter} AudienceFilter */
+/** @typedef {import('../../types/chat-lens.d.ts').ChatClock} ChatClock */
+/** @typedef {import('../../types/chat-lens.d.ts').ChatLensModel} ChatLensModel */
+/** @typedef {import('../../types/chat-lens.d.ts').MessageKind} MessageKind */
+/** @typedef {import('../../types/chat-lens.d.ts').MessageRecord} MessageRecord */
+/** @typedef {import('../../types/chat-lens.d.ts').RepeatGroup} RepeatGroup */
+
 const HIDDEN = "data-chat-lens-hidden";
 const SECTION = "data-chat-lens-section";
 const STACKED = "data-chat-lens-stacked";
@@ -17,26 +25,55 @@ export const LOAD_IDLE_LIMIT = 10;
 const LOAD_RETRY_DELAY = 100;
 
 /**
+ * @param {string} value
+ * @returns {value is MessageKind}
+ */
+const isMessageKind = value => KINDS.includes(/** @type {MessageKind} */ (value));
+
+/**
+ * @param {string} value
+ * @returns {value is AudienceFilter}
+ */
+const isAudienceFilter = value => AUDIENCE_FILTERS.includes(/** @type {AudienceFilter} */ (value));
+
+/**
  * @typedef {object} ViewContext
- * @property {(key: string, data?: object) => string} t       Localize, formatting when data is given.
- * @property {ReturnType<import("./format.mjs").createClock>} clock
+ * @property {(key: string, data?: Record<string, unknown>) => string} t       Localize, formatting when data is given.
+ * @property {ChatClock} clock
  * @property {() => number} batchSize                           Messages per chat log batch.
  * @property {(messageId: string) => void} [onOpenDetails]      Open message details inspector.
  */
 
+/**
+ * @template {keyof HTMLElementTagNameMap} K
+ * @param {Document} doc
+ * @param {K} tag
+ * @param {Record<string, string | boolean | null | undefined>} [attributes]
+ * @param {(Node | null | undefined)[]} [children]
+ * @returns {HTMLElementTagNameMap[K]}
+ */
 function build(doc, tag, attributes = {}, children = []) {
   const node = doc.createElement(tag);
   for (const [name, value] of Object.entries(attributes)) {
     if ((value === null) || (value === undefined) || (value === false)) continue;
-    if (name === "text") node.textContent = value;
+    if (name === "text") node.textContent = value === true ? "" : String(value);
     else node.setAttribute(name, value === true ? "" : String(value));
   }
   for (const child of children) if (child) node.append(child);
   return node;
 }
 
+/**
+ * @param {Document} doc
+ * @param {string} classes
+ */
 const icon = (doc, classes) => build(doc, "i", {class: classes, inert: true});
 
+/**
+ * @param {Element} node
+ * @param {string} name
+ * @param {string | boolean | null | undefined} value
+ */
 function setAttribute(node, name, value) {
   if ((value === null) || (value === undefined) || (value === false)) {
     if (node.hasAttribute(name)) node.removeAttribute(name);
@@ -46,11 +83,21 @@ function setAttribute(node, name, value) {
   }
 }
 
+/**
+ * @param {MessageRecord} record
+ * @param {ViewContext} context
+ * @returns {string}
+ */
 export function recipientNames(record, context) {
   return record.audience.recipients.map(recipient => recipient.name ?? context.t("CHATLENS.Audience.UnknownRecipient")).join(", ");
 }
 
-/** Describe who can read a record, e.g. "GM only: Gamemaster, Player2". */
+/**
+ * Describe who can read a record, e.g. "GM only: Gamemaster, Player2".
+ * @param {MessageRecord} record
+ * @param {ViewContext} context
+ * @returns {string}
+ */
 export function audienceDescription(record, context) {
   const label = context.t(`CHATLENS.Audience.${record.audience.mode}`);
   const names = recipientNames(record, context);
@@ -60,8 +107,8 @@ export function audienceDescription(record, context) {
 /**
  * Build the meta line for one card.
  * @param {Document} doc
- * @param {import("../../types/chat-lens.d.ts").MessageRecord} record
- * @param {{group: object|null, collapsed: boolean}|null} entry
+ * @param {MessageRecord} record
+ * @param {{group: RepeatGroup|null, collapsed: boolean}|null} entry
  * @param {ViewContext} context
  * @param {object} [options]
  * @param {boolean} [options.interactive]
@@ -74,6 +121,7 @@ export function buildMeta(doc, record, entry, context, {interactive = true} = {}
   const description = audienceDescription(record, context);
   const group = entry?.group ?? null;
 
+  /** @type {Record<string, string | boolean | null | undefined>} */
   const kindAttrs = {class: "chat-lens-kind", "data-kind": record.kind};
   if (interactive) {
     kindAttrs.type = "button";
@@ -87,6 +135,7 @@ export function buildMeta(doc, record, entry, context, {interactive = true} = {}
 
   let audienceNode = null;
   if (mode !== "public") {
+    /** @type {Record<string, string | boolean | null | undefined>} */
     const audAttrs = {
       class: "chat-lens-audience",
       "data-audience": mode,
@@ -104,7 +153,7 @@ export function buildMeta(doc, record, entry, context, {interactive = true} = {}
   }
 
   let repeatNode = null;
-  if (group) {
+  if (entry && group) {
     const index = group.ids.indexOf(record.id) + 1;
     const repeatText = entry.collapsed
       ? t("CHATLENS.Repeat.Collapsed", {count: group.ids.length})
@@ -152,20 +201,27 @@ export function buildMeta(doc, record, entry, context, {interactive = true} = {}
   return build(doc, "div", {class: "chat-lens-meta"}, [kindNode, audienceNode, repeatNode, endCluster]);
 }
 
-/** Add or refresh the meta line of one card; rebuilt only when its facts change. */
+/**
+ * Add or refresh the meta line of one card; rebuilt only when its facts change.
+ * @param {HTMLElement} li
+ * @param {MessageRecord} record
+ * @param {{group: RepeatGroup|null, collapsed: boolean}|null} entry
+ * @param {ViewContext} context
+ * @param {{ interactive?: boolean }} [options]
+ */
 export function decorateMessage(li, record, entry, context, {interactive = true} = {}) {
   setAttribute(li, "data-chat-lens-kind", record.kind);
   setAttribute(li, "data-chat-lens-audience", record.audience.mode);
   const group = entry?.group ?? null;
-  const stacked = Boolean(interactive && group && entry.collapsed);
+  const stacked = Boolean(interactive && entry && group && entry.collapsed);
   setAttribute(li, STACKED, stacked ? "true" : false);
   const index = group ? group.ids.indexOf(record.id) + 1 : 0;
   const key = [
     interactive ? "1" : "0", record.kind, record.audience.mode, recipientNames(record, context),
     record.alias, record.timestamp, context.onOpenDetails ? "1" : "0",
-    group ? `${index}:${group.ids.length}:${group.first}:${group.last}:${entry.collapsed}` : ""
+    entry && group ? `${index}:${group.ids.length}:${group.first}:${group.last}:${entry.collapsed}` : ""
   ].join("|");
-  const existing = li.querySelector(":scope > .chat-lens-meta");
+  const existing = /** @type {HTMLElement | null} */ (li.querySelector(":scope > .chat-lens-meta"));
   if (existing?.dataset.key === key) return;
   const meta = buildMeta(li.ownerDocument, record, entry, context, {interactive});
   meta.dataset.key = key;
@@ -180,6 +236,8 @@ export function decorateMessage(li, record, entry, context, {interactive = true}
 /**
  * Mark a card as the start of a section and label it with the section's date and time.
  * The label is an element of its own: systems already style the card's pseudo-elements.
+ * @param {HTMLElement} li
+ * @param {string | null} label
  */
 export function setSection(li, label) {
   setAttribute(li, SECTION, label !== null);
@@ -202,7 +260,7 @@ export class LogView {
    * @param {import("./controller.mjs").ChatLens} lens
    * @param {object} options
    * @param {HTMLElement} options.root             Element containing the `.chat-log` list.
-   * @param {object|null} [options.app]            The ChatLog application, for loading earlier batches.
+   * @param {{ renderBatch?: (size: number) => Promise<unknown> | unknown } | null} [options.app]            The ChatLog application, for loading earlier batches.
    * @param {boolean} [options.notifications]      Decorate only: no bar, hiding, or sections.
    * @param {ViewContext} options.context
    */
@@ -212,13 +270,18 @@ export class LogView {
     this.app = app;
     this.notifications = notifications;
     this.context = context;
+    /** @type {HTMLElement | null} */
     this.log = root.querySelector(".chat-log");
+    /** @type {HTMLElement | null} */
     this.scroll = root.querySelector(".chat-scroll");
+    /** @type {HTMLElement | null} */
     this.bar = null;
-    this.observer = new root.ownerDocument.defaultView.MutationObserver(() => this.apply());
+    const Observer = root.ownerDocument.defaultView?.MutationObserver ?? MutationObserver;
+    this.observer = new Observer(() => this.apply());
   }
 
-  #searchTimer = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  #searchTimer;
   #loading = false;
   #drawerOpen = false;
   #lastShownCount = 0;
@@ -252,10 +315,14 @@ export class LogView {
    * @param {"bottom"|"top"} [options.scroll]  Scroll the log after applying a new filter.
    */
   apply({scroll} = {}) {
+    if (!this.log) return;
     const model = this.lens.model();
+    /** @type {Array<[HTMLElement, MessageRecord]>} */
     const shown = [];
-    for (const li of this.log.children) {
-      const record = model.records.get(li.dataset?.messageId);
+    for (const child of this.log.children) {
+      const li = /** @type {HTMLElement} */ (child);
+      const messageId = li.dataset?.messageId;
+      const record = messageId ? model.records.get(messageId) : undefined;
       if (!record) continue;
       const entry = model.lens.entries.get(record.id) ?? null;
       decorateMessage(li, record, entry, this.context, {interactive: !this.notifications});
@@ -306,8 +373,11 @@ export class LogView {
 
   /** Collection index of the earliest rendered card, or the collection length when none is rendered. */
   #earliestRenderedIndex(model = this.lens.model()) {
-    for (const li of this.log.children) {
-      const index = model.index.get(li.dataset?.messageId);
+    if (!this.log) return model.list.length;
+    for (const child of this.log.children) {
+      const li = /** @type {HTMLElement} */ (child);
+      const messageId = li.dataset?.messageId;
+      const index = messageId ? model.index.get(messageId) : undefined;
       if (index !== undefined) return index;
     }
     return model.list.length;
@@ -316,7 +386,8 @@ export class LogView {
   /** Insert the bar just before the log's scroll area, whose parent differs between the sidebar and a popout window. */
   #insertBar() {
     const anchor = this.scroll ?? this.log;
-    anchor.parentElement.querySelector(":scope > .chat-lens-bar")?.remove();
+    if (!anchor) return null;
+    anchor.parentElement?.querySelector(":scope > .chat-lens-bar")?.remove();
     const doc = this.root.ownerDocument;
     const {t} = this.context;
 
@@ -471,6 +542,7 @@ export class LogView {
     return bar;
   }
 
+  /** @param {ChatLensModel} model */
   #updateBar(model, shownRendered = this.#lastShownCount) {
     const bar = this.bar;
     if (!bar) return;
@@ -478,98 +550,123 @@ export class LogView {
     const {t} = this.context;
     const {counts, shown, total, merged} = model.lens;
 
-    const search = bar.querySelector(".chat-lens-search");
-    if ((search.value !== state.query) && (search.ownerDocument.activeElement !== search)) search.value = state.query;
-    bar.querySelector('[data-lens-command="clearSearch"]').hidden = !search.value;
+    const search = /** @type {HTMLInputElement | null} */ (bar.querySelector(".chat-lens-search"));
+    if (search && (search.value !== state.query) && (search.ownerDocument.activeElement !== search)) search.value = state.query;
+    const clearSearchBtn = /** @type {HTMLButtonElement | null} */ (bar.querySelector('[data-lens-command="clearSearch"]'));
+    if (clearSearchBtn && search) clearSearchBtn.hidden = !search.value;
 
     const badgeCount = activeFilterCount(state);
-    const drawer = bar.querySelector(".chat-lens-drawer");
-    drawer.hidden = !this.#drawerOpen;
-    const drawerToggle = bar.querySelector('[data-lens-command="toggleDrawer"]');
-    setAttribute(drawerToggle, "aria-expanded", String(this.#drawerOpen));
-    drawerToggle.classList.toggle("is-active", this.#drawerOpen || badgeCount > 0);
-    const badge = drawerToggle.querySelector(".chat-lens-badge");
-    badge.hidden = !badgeCount;
-    badge.textContent = String(badgeCount);
+    const drawer = /** @type {HTMLElement | null} */ (bar.querySelector(".chat-lens-drawer"));
+    if (drawer) drawer.hidden = !this.#drawerOpen;
+    const drawerToggle = /** @type {HTMLButtonElement | null} */ (bar.querySelector('[data-lens-command="toggleDrawer"]'));
+    if (drawerToggle) {
+      setAttribute(drawerToggle, "aria-expanded", String(this.#drawerOpen));
+      drawerToggle.classList.toggle("is-active", this.#drawerOpen || badgeCount > 0);
+      const badge = /** @type {HTMLElement | null} */ (drawerToggle.querySelector(".chat-lens-badge"));
+      if (badge) {
+        badge.hidden = !badgeCount;
+        badge.textContent = String(badgeCount);
+      }
+    }
 
-    setAttribute(bar.querySelector('[data-lens-command="togglePrivate"]'), "aria-pressed", String(state.audience !== "all"));
+    const privateBtn = bar.querySelector('[data-lens-command="togglePrivate"]');
+    if (privateBtn) setAttribute(privateBtn, "aria-pressed", String(state.audience !== "all"));
 
-    bar.querySelector('[data-lens-exclude="notice"]').checked = Boolean(state.excludeNotice);
+    const excludeBox = /** @type {HTMLInputElement | null} */ (bar.querySelector('[data-lens-exclude="notice"]'));
+    if (excludeBox) excludeBox.checked = Boolean(state.excludeNotice);
 
-    for (const chip of bar.querySelectorAll("[data-lens-kind]")) {
+    for (const node of bar.querySelectorAll("[data-lens-kind]")) {
+      const chip = /** @type {HTMLElement} */ (node);
       const kind = chip.dataset.lensKind;
+      if (!kind || !isMessageKind(kind)) continue;
       setAttribute(chip, "aria-pressed", String(state.kinds.has(kind)));
       const count = chip.querySelector(".chat-lens-chip-count");
       const text = String(counts[kind] ?? 0);
-      if (count.textContent !== text) count.textContent = text;
+      if (count && (count.textContent !== text)) count.textContent = text;
       chip.classList.toggle("empty", !counts[kind]);
     }
 
-    for (const pill of bar.querySelectorAll("[data-lens-audience]")) {
+    for (const node of bar.querySelectorAll("[data-lens-audience]")) {
+      const pill = /** @type {HTMLElement} */ (node);
       setAttribute(pill, "aria-pressed", String(state.audience === pill.dataset.lensAudience));
     }
 
-    const mergePill = bar.querySelector('[data-lens-toggle="merge"]');
-    setAttribute(mergePill, "aria-pressed", String(Boolean(state.merge)));
-    const mergeLabel = state.merge ? t("CHATLENS.Filter.MergeOn") : t("CHATLENS.Filter.MergeOff");
-    if (mergePill.textContent !== mergeLabel) mergePill.textContent = mergeLabel;
+    const mergePill = /** @type {HTMLButtonElement | null} */ (bar.querySelector('[data-lens-toggle="merge"]'));
+    if (mergePill) {
+      setAttribute(mergePill, "aria-pressed", String(Boolean(state.merge)));
+      const mergeLabel = state.merge ? t("CHATLENS.Filter.MergeOn") : t("CHATLENS.Filter.MergeOff");
+      if (mergePill.textContent !== mergeLabel) mergePill.textContent = mergeLabel;
+    }
 
     const filtering = isFiltering(state);
     bar.classList.toggle("filtering", filtering);
     const unloaded = this.unloadedCount(model);
 
-    const summary = bar.querySelector(".chat-lens-summary");
-    summary.hidden = !filtering;
-    if (filtering) {
-      const summaryText = (total && !shown) ? t("CHATLENS.Status.Empty", {total}) : t("CHATLENS.Status.Shown", {shown, total});
-      if (summary.textContent !== summaryText) summary.textContent = summaryText;
+    const summary = /** @type {HTMLElement | null} */ (bar.querySelector(".chat-lens-summary"));
+    if (summary) {
+      summary.hidden = !filtering;
+      if (filtering) {
+        const summaryText = (total && !shown) ? t("CHATLENS.Status.Empty", {total}) : t("CHATLENS.Status.Shown", {shown, total});
+        if (summary.textContent !== summaryText) summary.textContent = summaryText;
+      }
     }
 
-    const mergedPill = bar.querySelector('[data-lens-command="toggleMerge"]');
-    mergedPill.hidden = !merged;
-    if (merged) {
-      const mergedText = t("CHATLENS.Status.Merged", {count: merged});
-      const span = mergedPill.querySelector(".chat-lens-merged-text");
-      if (span.textContent !== mergedText) span.textContent = mergedText;
+    const mergedPill = /** @type {HTMLButtonElement | null} */ (bar.querySelector('[data-lens-command="toggleMerge"]'));
+    if (mergedPill) {
+      mergedPill.hidden = !merged;
+      if (merged) {
+        const mergedText = t("CHATLENS.Status.Merged", {count: merged});
+        const span = mergedPill.querySelector(".chat-lens-merged-text");
+        if (span && (span.textContent !== mergedText)) span.textContent = mergedText;
+      }
     }
 
-    const load = bar.querySelector('[data-lens-command="loadEarlier"]');
-    load.hidden = !unloaded && !this.#loading;
-    load.disabled = this.#loading;
-    const loadText = this.#loading ? t("CHATLENS.Status.Loading") : t("CHATLENS.Status.LoadEarlier", {count: unloaded});
-    if (load.textContent !== loadText) load.textContent = loadText;
+    const load = /** @type {HTMLButtonElement | null} */ (bar.querySelector('[data-lens-command="loadEarlier"]'));
+    if (load) {
+      load.hidden = !unloaded && !this.#loading;
+      load.disabled = this.#loading;
+      const loadText = this.#loading ? t("CHATLENS.Status.Loading") : t("CHATLENS.Status.LoadEarlier", {count: unloaded});
+      if (load.textContent !== loadText) load.textContent = loadText;
+    }
 
-    bar.querySelector('[data-lens-command="reset"]').hidden = !filtering;
-    bar.querySelector(".chat-lens-status").hidden = !filtering && !merged && !unloaded && !this.#loading;
+    const resetBtn = /** @type {HTMLButtonElement | null} */ (bar.querySelector('[data-lens-command="reset"]'));
+    if (resetBtn) resetBtn.hidden = !filtering;
+    const statusRow = /** @type {HTMLElement | null} */ (bar.querySelector(".chat-lens-status"));
+    if (statusRow) statusRow.hidden = !filtering && !merged && !unloaded && !this.#loading;
 
-    const banner = bar.querySelector(".chat-lens-empty-banner");
+    const banner = /** @type {HTMLElement | null} */ (bar.querySelector(".chat-lens-empty-banner"));
     const showBanner = (shownRendered === 0) && (total > 0);
-    banner.hidden = !showBanner;
-    if (showBanner) {
-      const hint = banner.querySelector(".chat-lens-empty-hint");
-      const action = banner.querySelector(".chat-lens-empty-action");
-      if (unloaded > 0) {
-        hint.textContent = t("CHATLENS.Empty.Unloaded", {count: unloaded});
-        action.dataset.lensCommand = "loadEarlier";
-        action.disabled = this.#loading;
-        action.classList.add("is-primary");
-        action.textContent = this.#loading ? t("CHATLENS.Status.Loading") : t("CHATLENS.Empty.LoadNow");
-      } else {
-        hint.textContent = t("CHATLENS.Empty.Total", {total});
-        action.dataset.lensCommand = "reset";
-        action.disabled = false;
-        action.classList.remove("is-primary");
-        action.textContent = t("CHATLENS.Status.Reset");
+    if (banner) {
+      banner.hidden = !showBanner;
+      if (showBanner) {
+        const hint = banner.querySelector(".chat-lens-empty-hint");
+        const action = /** @type {HTMLButtonElement | null} */ (banner.querySelector(".chat-lens-empty-action"));
+        if (hint && action) {
+          if (unloaded > 0) {
+            hint.textContent = t("CHATLENS.Empty.Unloaded", {count: unloaded});
+            action.dataset.lensCommand = "loadEarlier";
+            action.disabled = this.#loading;
+            action.classList.add("is-primary");
+            action.textContent = this.#loading ? t("CHATLENS.Status.Loading") : t("CHATLENS.Empty.LoadNow");
+          } else {
+            hint.textContent = t("CHATLENS.Empty.Total", {total});
+            action.dataset.lensCommand = "reset";
+            action.disabled = false;
+            action.classList.remove("is-primary");
+            action.textContent = t("CHATLENS.Status.Reset");
+          }
+        }
       }
     }
   }
 
+  /** @param {Event} event */
   #onClickBar = event => {
-    const target = event.target.closest("button");
-    if (!target || !this.bar.contains(target)) return;
+    const target = /** @type {Element | null} */ (event.target)?.closest?.("button");
+    if (!target || !this.bar?.contains(target)) return;
     const {lensKind, lensAudience, lensToggle, lensCommand} = target.dataset;
-    if (lensKind) this.lens.update(state => toggleKind(state, lensKind), {scroll: "bottom"});
-    else if (lensAudience) this.lens.update(state => setAudienceFilter(state, lensAudience), {scroll: "bottom"});
+    if (lensKind && isMessageKind(lensKind)) this.lens.update(state => toggleKind(state, lensKind), {scroll: "bottom"});
+    else if (lensAudience && isAudienceFilter(lensAudience)) this.lens.update(state => setAudienceFilter(state, lensAudience), {scroll: "bottom"});
     else if (lensToggle === "merge") this.lens.update(state => {
       state.merge = !state.merge;
     }, {scroll: "bottom"});
@@ -581,7 +678,7 @@ export class LogView {
       state.merge = !state.merge;
     }, {scroll: "bottom"});
     else if (lensCommand === "clearSearch") {
-      const search = this.bar.querySelector(".chat-lens-search");
+      const search = /** @type {HTMLInputElement | null} */ (this.bar.querySelector(".chat-lens-search"));
       if (search) search.value = "";
       clearTimeout(this.#searchTimer);
       this.lens.update(state => {
@@ -592,15 +689,19 @@ export class LogView {
     else if (lensCommand === "loadEarlier") void this.loadEarlier();
   };
 
+  /** @param {Event} event */
   #onChangeBar = event => {
-    const input = event.target.closest('[data-lens-exclude="notice"]');
-    if (!input || !this.bar.contains(input)) return;
+    const input = /** @type {Element | null} */ (event.target)?.closest?.('[data-lens-exclude="notice"]');
+    if (!input || !this.bar?.contains(input)) return;
     this.lens.update(toggleExcludeNotice, {scroll: "bottom"});
   };
 
+  /** @param {Event} event */
   #onSearchInput = event => {
-    const query = event.target.value;
-    const clear = this.bar?.querySelector('[data-lens-command="clearSearch"]');
+    const target = /** @type {HTMLInputElement | null} */ (event.target);
+    if (!target) return;
+    const query = target.value;
+    const clear = /** @type {HTMLButtonElement | null} */ (this.bar?.querySelector('[data-lens-command="clearSearch"]'));
     if (clear) clear.hidden = !query;
     clearTimeout(this.#searchTimer);
     this.#searchTimer = setTimeout(() => this.lens.update(state => {
@@ -608,12 +709,14 @@ export class LogView {
     }, {scroll: "bottom"}), SEARCH_DELAY);
   };
 
+  /** @param {KeyboardEvent} event */
   #onSearchKeydown = event => {
-    if ((event.key !== "Escape") || !event.target.value) return;
+    const target = /** @type {HTMLInputElement | null} */ (event.target);
+    if (!target || (event.key !== "Escape") || !target.value) return;
     event.preventDefault();
     event.stopPropagation();
-    event.target.value = "";
-    const clear = this.bar?.querySelector('[data-lens-command="clearSearch"]');
+    target.value = "";
+    const clear = /** @type {HTMLButtonElement | null} */ (this.bar?.querySelector('[data-lens-command="clearSearch"]'));
     if (clear) clear.hidden = true;
     clearTimeout(this.#searchTimer);
     this.lens.update(state => {
@@ -621,14 +724,17 @@ export class LogView {
     }, {scroll: "bottom"});
   };
 
+  /** @param {Event} event */
   #onClickLog = event => {
-    const button = event.target.closest("button");
-    if (!button || !this.log.contains(button)) return;
+    const button = /** @type {Element | null} */ (event.target)?.closest?.("button");
+    if (!button || !this.log?.contains(button)) return;
 
     if (button.classList.contains("chat-lens-repeat")) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      const signature = this.lens.model().records.get(button.closest("[data-message-id]")?.dataset.messageId)?.signature;
+      const card = /** @type {HTMLElement | null} */ (button.closest("[data-message-id]"));
+      const msgId = card?.dataset?.messageId;
+      const signature = msgId ? this.lens.model().records.get(msgId)?.signature : undefined;
       if (!signature) return;
       this.lens.update(state => {
         if (state.expanded.has(signature)) state.expanded.delete(signature);
@@ -638,11 +744,11 @@ export class LogView {
     }
 
     const {lensCardKind, lensCardAudience, lensCardSender, lensCardDetails} = button.dataset;
-    if (lensCardKind) {
+    if (lensCardKind && isMessageKind(lensCardKind)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       this.lens.update(state => toggleKind(state, lensCardKind), {scroll: "bottom"});
-    } else if (lensCardAudience) {
+    } else if (lensCardAudience && isAudienceFilter(lensCardAudience)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       this.lens.update(state => setAudienceFilter(state, lensCardAudience), {scroll: "bottom"});

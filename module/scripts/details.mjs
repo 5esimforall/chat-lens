@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Message details: structured inspector listing every observable fact of one message,
  * plus optional peer jump buttons when diagnostic modules are active.
@@ -8,26 +9,47 @@ import {audienceDescription, recipientNames} from "./view.mjs";
 const TEXT_EXCERPT = 300;
 const COPY_FEEDBACK_MS = 1200;
 
+/**
+ * @template {keyof HTMLElementTagNameMap} K
+ * @param {Document} doc
+ * @param {K} tag
+ * @param {Record<string, string | boolean | null | undefined>} [attributes]
+ * @param {(Node | null | undefined)[]} [children]
+ * @returns {HTMLElementTagNameMap[K]}
+ */
 function el(doc, tag, attributes = {}, children = []) {
   const node = doc.createElement(tag);
   for (const [name, value] of Object.entries(attributes)) {
     if ((value === null) || (value === undefined) || (value === false)) continue;
-    if (name === "text") node.textContent = value;
+    if (name === "text") node.textContent = value === true ? "" : String(value);
     else node.setAttribute(name, value === true ? "" : String(value));
   }
   for (const child of children) if (child) node.append(child);
   return node;
 }
 
+/**
+ * @param {Document} doc
+ * @param {string} classes
+ */
 const icon = (doc, classes) => el(doc, "i", {class: classes, inert: true});
 
-/** Default peer probe backed by Foundry's `game` globals. */
+/**
+ * Default peer probe backed by Foundry's `game` globals.
+ * @returns {import("../../types/chat-lens.d.ts").PeerEnvironment}
+ */
 export function defaultPeerEnvironment() {
+  const runtimeGame = typeof game !== "undefined" ? game : undefined;
   return {
-    systemId: globalThis.game?.system?.id ?? "",
-    isModuleActive: id => Boolean(globalThis.game?.modules?.get(id)?.active),
-    hasModule: id => Boolean(globalThis.game?.modules?.has(id)),
-    getPeerApi: id => globalThis.game?.modules?.get(id)?.api
+    systemId: runtimeGame?.system?.id ?? "",
+    isModuleActive: id => Boolean(runtimeGame?.modules?.get(id)?.active),
+    hasModule: id => Boolean(runtimeGame?.modules?.has(id)),
+    getPeerApi: id => {
+      const mod = /** @type {{ api?: { open?: (payload: Record<string, string>) => unknown } } | undefined} */ (
+        runtimeGame?.modules?.get(id)
+      );
+      return mod?.api;
+    }
   };
 }
 
@@ -42,6 +64,7 @@ export function defaultPeerEnvironment() {
 export function peerJumpActions(record, peers, context) {
   if (!peers) return [];
   const {t} = context;
+  /** @type {import("../../types/chat-lens.d.ts").PeerJumpAction[]} */
   const actions = [];
 
   if (peers.isModuleActive("rule-lens") && (typeof peers.getPeerApi("rule-lens")?.open === "function") && record.contentVisible && record.rolls.length > 0) {
@@ -244,9 +267,10 @@ export function renderDetails(doc, model, context) {
  */
 export function bindDetailsInteractions(root, model, context, peers = null) {
   if (!root) return;
-  const copyButton = root.querySelector(".chat-lens-copy-id");
+  const copyButton = /** @type {HTMLElement | null} */ (root.querySelector(".chat-lens-copy-id"));
   if (copyButton) {
-    let resetTimer = null;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let resetTimer;
     copyButton.addEventListener("click", async () => {
       const id = copyButton.dataset.copyId ?? model.id;
       try {
@@ -264,7 +288,8 @@ export function bindDetailsInteractions(root, model, context, peers = null) {
     });
   }
 
-  for (const button of root.querySelectorAll("[data-lens-peer-index]")) {
+  for (const node of root.querySelectorAll("[data-lens-peer-index]")) {
+    const button = /** @type {HTMLElement} */ (node);
     button.addEventListener("click", () => {
       const index = Number(button.dataset.lensPeerIndex);
       const action = model.peerActions[index];
@@ -288,7 +313,8 @@ export async function openDetails(lens, messageId, context, peers = defaultPeerE
   const group = record.signature ? model.repeats.get(record.signature) : undefined;
   const viewModel = detailModel(record, group, context, peers);
   const content = renderDetails(document, viewModel, context).outerHTML;
-  await foundry.applications.api.DialogV2.prompt({
+  /** @type {foundry.applications.api.DialogV2.PromptConfig} */
+  const promptConfig = {
     window: {title: context.t("CHATLENS.Details.Title", {name: record.alias}), icon: "fa-solid fa-circle-info"},
     classes: ["chat-lens-details-dialog"],
     position: {width: 480},
@@ -296,6 +322,7 @@ export async function openDetails(lens, messageId, context, peers = defaultPeerE
     render: (_event, dialog) => bindDetailsInteractions(dialog?.element, viewModel, context, peers),
     ok: {label: context.t("CHATLENS.Details.Close"), icon: "fa-solid fa-check"},
     rejectClose: false
-  });
+  };
+  await foundry.applications.api.DialogV2.prompt(promptConfig);
   return true;
 }

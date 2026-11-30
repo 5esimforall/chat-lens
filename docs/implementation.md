@@ -14,10 +14,12 @@ Chat Lens 只拥有呈现层。以下约束决定了“只加属性和子元素�
 | 卡片会被整体替换 | `#rerenderMessage` 用新元素 `replaceWith` 旧卡片，只保留 `hidden` 与透明度 | 用 `MutationObserver` 观察 `.chat-log` 的子节点变化，重新装饰新卡片 |
 | 卡片背景占用伪元素 | dnd5e 卡片的 `::before` 以绝对定位覆盖整张卡片，头部与正文用 `position: relative` 叠在其上 | 元信息行同样相对定位；分段标签使用独立元素，不占用伪元素 |
 | 界面层默认穿透指针 | 右侧栏容器 `pointer-events: none`，可交互区域单独开启 | 筛选栏显式设置 `pointer-events: auto` |
+| 停靠聊天侧栏存在穿透缝隙与滞后 `.overflowed` | `#sidebar-content.active-chat` 设置 `pointer-events: none`，Foundry 只在渲染/增删改时异步切换 `.chat-scroll.overflowed`，且未在激活、展开或本模组隐藏卡片时同步 | 展开的 `#sidebar-content.expanded #chat` 及其 `.chat-scroll` 开启 `pointer-events: auto`，配合 `overscroll-behavior: contain` 与 `overflow-anchor: none`，并在 `apply()`、`ResizeObserver` 与抽屉切换时同步 `.overflowed` |
 | 停靠聊天标签右对齐并带上下内边距 | `#sidebar-content #chat` 使用 `align-items: flex-end; width: 100%; padding: 4px 0;` 以为左侧 RTL 滚动条预留空间 | `.chat-lens-bar` 显式设置 `align-self: stretch; width: 100%; box-sizing: border-box;`，并通过 `#sidebar-content #chat:has(> .chat-lens-bar)` 清除停靠栏顶部 `4px` 内边距 |
 | 弹出窗口结构不同 | 弹出的 `ChatLog` 把 `.chat-scroll` 包在 `.window-content` 中 | 筛选栏插在 `.chat-scroll` 之前，而非应用根元素的直接子级 |
+| 原生滚动顶部阈值会反复拉回 `scrollTop` | `ChatLog##onScrollLog` 在 `pct < 0.01` 时无论滑动方向或是否已全部渲染，都会在 `renderBatch().then()` 里把 `scrollTop` 重设为首个 `li.message`（可能已被本模组隐藏或带 `28px` 分段上边距）的 `offsetTop` | 仅在 `.chat-scroll` 滚动事件同步分发阶段拦截 `renderBatch` 返回空 thenable 阻止强制拉回，并在真正向上滚动且存在未载入匹配时跳过全隐藏批次、按首个可见卡片坐标差锚定 `scrollTop`；视图断开时还原原方法 |
 | 应用委托点击 `data-action` | `ApplicationV2` 在根元素上分发 `[data-action]` 点击 | 本模组控件使用 `data-lens-*` 属性；重复计数按钮的点击在日志列表上处理并停止冒泡 |
-| 提醒集中在一个公开方法 | `ChatLog#notify` 同时负责通知卡片、标签提示点和提示音 | 唯一的行为拦截：包装侧栏实例的 `notify`，跳过重复通知 |
+| 提醒集中在一个公开方法 | `ChatLog#notify` 同时负责通知卡片、标签提示点和提示音 | 侧栏实例包装 `notify` 以跳过重复通知；与 `renderBatch` 滚动护栏同属仅限实例的最小范围拦截 |
 
 ## 2. 目录结构
 

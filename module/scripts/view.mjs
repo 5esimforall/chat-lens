@@ -255,6 +255,28 @@ export function setSection(li, label) {
   if (span) span.textContent = label;
 }
 
+/**
+ * Returned only to Foundry's synchronous `#onScrollLog` call so its `.then()`
+ * does not snap `scrollTop = top.offsetTop` on hidden or section-margined cards.
+ * Does not retain callbacks.
+ * @type {{ then(): unknown }}
+ */
+const NOOP_THENABLE = {
+  then() {
+    return NOOP_THENABLE;
+  }
+};
+
+/**
+ * Anchor card's border-box top in scroll-content coordinates (invariant to user scrolling).
+ * @param {HTMLElement} anchor
+ * @param {HTMLElement} scroll
+ * @returns {number}
+ */
+function anchorContentTop(anchor, scroll) {
+  return anchor.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+}
+
 export class LogView {
   /**
    * @param {import("./controller.mjs").ChatLens} lens
@@ -283,8 +305,22 @@ export class LogView {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   #searchTimer;
   #loading = false;
+  #scrollBatchLoading = false;
   #drawerOpen = false;
   #lastShownCount = 0;
+  /** @type {number | null} */
+  #lastScrollTop = null;
+  /** @type {{ scrollingUp: boolean, scrollTop: number } | null} */
+  #scrollDispatch = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  #scrollResetTimer;
+  /** @type {((size: number) => Promise<unknown> | unknown) | null} */
+  #originalRenderBatch = null;
+  /** @type {((size: number) => Promise<unknown> | unknown) | null} */
+  #wrappedRenderBatch = null;
+  #hadOwnRenderBatch = false;
+  /** @type {ResizeObserver | null} */
+  #resizeObserver = null;
 
   get connected() {
     return this.lens.views.has(this);
@@ -295,6 +331,9 @@ export class LogView {
     if (!this.notifications) {
       this.bar = this.#insertBar();
       this.log.addEventListener("click", this.#onClickLog);
+      this.#lastScrollTop = this.scroll?.scrollTop ?? null;
+      this.#installScrollGuard();
+      this.#observeResize();
     }
     this.observer.observe(this.log, {childList: true});
     this.lens.views.add(this);
@@ -305,6 +344,10 @@ export class LogView {
   disconnect() {
     this.observer.disconnect();
     this.log?.removeEventListener("click", this.#onClickLog);
+    this.#uninstallScrollGuard();
+    this.#resizeObserver?.disconnect();
+    this.#resizeObserver = null;
+    this.#lastScrollTop = null;
     clearTimeout(this.#searchTimer);
     this.lens.views.delete(this);
   }
@@ -338,7 +381,11 @@ export class LogView {
     for (const [li, record] of shown) setSection(li, starts.has(record.id) ? clock.section(record.timestamp) : null);
     this.#lastShownCount = shown.length;
     this.#updateBar(model, shown.length);
-    if (scroll && this.scroll) this.scroll.scrollTop = scroll === "top" ? 0 : this.scroll.scrollHeight;
+    if (scroll && this.scroll) {
+      this.scroll.scrollTop = scroll === "top" ? 0 : this.scroll.scrollHeight;
+      this.#lastScrollTop = this.scroll.scrollTop;
+    }
+    this.#syncOverflow();
   }
 
   /** Count shown messages older than the earliest rendered card. */
@@ -351,14 +398,17 @@ export class LogView {
 
   /** Render earlier batches through the chat log until every shown match is on screen. */
   async loadEarlier() {
-    if (this.#loading || !this.app?.renderBatch) return;
+    const renderBatch = (this.app?.renderBatch === this.#wrappedRenderBatch)
+      ? this.#originalRenderBatch
+      : this.app?.renderBatch;
+    if (this.#loading || !this.app || !renderBatch) return;
     this.#loading = true;
     this.#updateBar(this.lens.model(), this.#lastShownCount);
     try {
       let idle = 0;
       while (this.connected && this.unloadedCount() && (idle < LOAD_IDLE_LIMIT)) {
         const before = this.#earliestRenderedIndex();
-        await this.app.renderBatch(this.context.batchSize());
+        await renderBatch.call(this.app, this.context.batchSize());
         if (this.#earliestRenderedIndex() < before) idle = 0;
         else {
           idle++;
@@ -369,6 +419,123 @@ export class LogView {
       this.#loading = false;
     }
     if (this.connected) this.apply({scroll: "top"});
+  }
+
+  /**
+   * Intercept synchronous scroll-triggered `renderBatch` calls from Foundry's `#onScrollLog`
+   * so `pct < 0.01` does not snap `scrollTop = top.offsetTop` on hidden or section-margined cards,
+   * and anchor upward scroll batches on the first visible card instead.
+   */
+  #installScrollGuard() {
+    if (!this.scroll) return;
+    // `#onScrollStart` runs in root capture phase (strictly before `.chat-scroll` target phase)
+    // and `#onScrollEnd` is registered after `ChatLog#_attachLogListeners` in target phase.
+    this.root.addEventListener("scroll", this.#onScrollStart, {capture: true, passive: true});
+    this.scroll.addEventListener("scroll", this.#onScrollEnd, {passive: true});
+    if (this.app && (typeof this.app.renderBatch === "function") && !this.#wrappedRenderBatch) {
+      this.#hadOwnRenderBatch = Object.prototype.hasOwnProperty.call(this.app, "renderBatch");
+      this.#originalRenderBatch = this.app.renderBatch;
+      this.#wrappedRenderBatch = size => this.#onRenderBatch(size);
+      this.app.renderBatch = this.#wrappedRenderBatch;
+    }
+  }
+
+  #uninstallScrollGuard() {
+    this.root.removeEventListener("scroll", this.#onScrollStart, true);
+    this.scroll?.removeEventListener("scroll", this.#onScrollEnd);
+    this.#clearScrollDispatch();
+    if (this.app && this.#originalRenderBatch && (this.app.renderBatch === this.#wrappedRenderBatch)) {
+      if (this.#hadOwnRenderBatch) this.app.renderBatch = this.#originalRenderBatch;
+      else delete this.app.renderBatch;
+    }
+    this.#originalRenderBatch = null;
+    this.#wrappedRenderBatch = null;
+    this.#hadOwnRenderBatch = false;
+  }
+
+  #observeResize() {
+    this.#resizeObserver?.disconnect();
+    this.#resizeObserver = null;
+    if (!this.scroll || this.notifications) return;
+    const Observer = this.root.ownerDocument.defaultView?.ResizeObserver
+      ?? (typeof ResizeObserver !== "undefined" ? ResizeObserver : null);
+    if (!Observer) return;
+    this.#resizeObserver = new Observer(() => this.#syncOverflow());
+    this.#resizeObserver.observe(this.scroll);
+    if (this.log) this.#resizeObserver.observe(this.log);
+  }
+
+  #syncOverflow() {
+    if (!this.scroll || this.notifications) return;
+    this.scroll.classList.toggle("overflowed", this.scroll.scrollHeight > this.scroll.offsetHeight);
+  }
+
+  #clearScrollDispatch() {
+    clearTimeout(this.#scrollResetTimer);
+    this.#scrollResetTimer = undefined;
+    this.#scrollDispatch = null;
+  }
+
+  /** @param {Event} event */
+  #onScrollStart = event => {
+    if ((event.target !== this.scroll) || !this.scroll) return;
+    const scrollTop = this.scroll.scrollTop;
+    const scrollingUp = (this.#lastScrollTop !== null) && (scrollTop < this.#lastScrollTop);
+    this.#lastScrollTop = scrollTop;
+    this.#scrollDispatch = {scrollingUp, scrollTop};
+    // Native browser scroll dispatch drains microtasks between listeners, so clear in
+    // `#onScrollEnd` (after Foundry's target listener) with a macrotask safety net.
+    clearTimeout(this.#scrollResetTimer);
+    this.#scrollResetTimer = setTimeout(() => {
+      this.#scrollResetTimer = undefined;
+      this.#scrollDispatch = null;
+    }, 0);
+  };
+
+  /** @param {Event} event */
+  #onScrollEnd = event => {
+    if (event.target !== this.scroll) return;
+    this.#clearScrollDispatch();
+  };
+
+  /** @param {number} size */
+  #onRenderBatch(size) {
+    if (!this.#scrollDispatch) return this.#originalRenderBatch?.call(this.app, size);
+    const {scrollingUp} = this.#scrollDispatch;
+    if (scrollingUp && !this.#loading && !this.#scrollBatchLoading && (this.unloadedCount() > 0)) {
+      void this.#loadScrollBatch(size || this.context.batchSize());
+    }
+    return NOOP_THENABLE;
+  }
+
+  /** @param {number} size */
+  async #loadScrollBatch(size) {
+    if (this.#scrollBatchLoading || this.#loading || !this.app || !this.#originalRenderBatch || !this.scroll || !this.log) return;
+    this.#scrollBatchLoading = true;
+    const anchor = /** @type {HTMLElement | null} */ (this.log.querySelector(`:scope > .message:not([${HIDDEN}])`));
+    const beforeTop = anchor ? anchorContentTop(anchor, this.scroll) : null;
+    try {
+      for (let step = 0; step < LOAD_IDLE_LIMIT; step++) {
+        if (!this.connected || !this.unloadedCount()) break;
+        const beforeEarliest = this.#earliestRenderedIndex();
+        const beforeShown = this.#lastShownCount;
+        await this.#originalRenderBatch.call(this.app, size);
+        if (!this.connected) break;
+        this.apply();
+        if (this.#lastShownCount > beforeShown) break;
+        if (this.#earliestRenderedIndex() >= beforeEarliest) break;
+      }
+      if (this.connected && anchor && (beforeTop !== null) && anchor.isConnected && !anchor.hasAttribute(HIDDEN)) {
+        const delta = anchorContentTop(anchor, this.scroll) - beforeTop;
+        if (Math.abs(delta) >= 1) {
+          this.scroll.scrollTop = Math.max(0, this.scroll.scrollTop + delta);
+          this.#lastScrollTop = this.scroll.scrollTop;
+        }
+      }
+    } finally {
+      this.#scrollBatchLoading = false;
+      if (this.connected) this.#syncOverflow();
+    }
   }
 
   /** Collection index of the earliest rendered card, or the collection length when none is rendered. */
@@ -673,6 +840,7 @@ export class LogView {
     else if (lensCommand === "toggleDrawer") {
       this.#drawerOpen = !this.#drawerOpen;
       this.#updateBar(this.lens.model(), this.#lastShownCount);
+      this.#syncOverflow();
     } else if (lensCommand === "togglePrivate") this.lens.update(togglePrivateQuick, {scroll: "bottom"});
     else if (lensCommand === "toggleMerge") this.lens.update(state => {
       state.merge = !state.merge;

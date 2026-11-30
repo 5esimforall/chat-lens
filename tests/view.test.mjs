@@ -443,4 +443,285 @@ test("filter bar CSS stretches across docked #chat and aligns flush at the top",
 
   const checkboxBlock = css.match(/^\.chat-lens-exclude-checkbox\s*\{([^}]+)\}/m)?.[1] ?? "";
   assert.match(checkboxBlock, /--checkbox-size:\s*14px;/);
+
+  const pointerBlock = css.match(/#sidebar-content\.expanded\s+#chat:has\(>\s*\.chat-lens-bar\)[\s\S]*?\{([^}]+)\}/)?.[1] ?? "";
+  assert.match(pointerBlock, /pointer-events:\s*auto;/);
+
+  const scrollRuleMatch = css.match(/^#chat:has\(>\s*\.chat-lens-bar\)\s*>\s*\.chat-scroll[\s\S]*?\{([^}]+)\}/m)?.[1] ?? "";
+  assert.match(scrollRuleMatch, /overscroll-behavior:\s*contain;/);
+  assert.match(scrollRuleMatch, /overflow-anchor:\s*none;/);
+});
+
+function installScrollGeometry(doc, scroll, log, {viewportHeight = 200, cardHeight = 100, sectionMargin = 28} = {}) {
+  let scrollTopValue = 0;
+  const computeOffsets = () => {
+    const offsets = new Map();
+    let y = 0;
+    for (const child of log.children) {
+      if (child.hasAttribute("data-chat-lens-hidden")) {
+        offsets.set(child, {top: 0, height: 0});
+        continue;
+      }
+      if (child.hasAttribute("data-chat-lens-section")) y += sectionMargin;
+      offsets.set(child, {top: y, height: cardHeight});
+      y += cardHeight;
+    }
+    return {offsets, totalHeight: y};
+  };
+
+  Object.defineProperties(scroll, {
+    scrollTop: {configurable: true, get: () => scrollTopValue, set: v => { scrollTopValue = Math.max(0, Number(v) || 0); }},
+    clientHeight: {configurable: true, get: () => viewportHeight},
+    offsetHeight: {configurable: true, get: () => viewportHeight},
+    scrollHeight: {configurable: true, get: () => computeOffsets().totalHeight}
+  });
+  scroll.getBoundingClientRect = () => ({
+    top: 0, left: 0, width: 300, height: viewportHeight, bottom: viewportHeight, right: 300, x: 0, y: 0, toJSON() {}
+  });
+
+  const wireCard = li => {
+    Object.defineProperty(li, "offsetTop", {configurable: true, get: () => computeOffsets().offsets.get(li)?.top ?? 0});
+    li.getBoundingClientRect = () => {
+      const entry = computeOffsets().offsets.get(li);
+      const top = entry ? entry.top - scrollTopValue : 0;
+      const height = entry?.height ?? 0;
+      return {top, left: 0, width: 300, height, bottom: top + height, right: 300, x: 0, y: top, toJSON() {}};
+    };
+    return li;
+  };
+  for (const child of log.children) wireCard(child);
+  return wireCard;
+}
+
+function attachNativeScrollHandler(scroll, log, app, batchSize = 2) {
+  scroll.addEventListener("scroll", () => {
+    const pct = scroll.scrollTop / (scroll.scrollHeight - scroll.clientHeight);
+    const top = log.querySelector("li.message");
+    if (pct < 0.01) {
+      return app.renderBatch(batchSize).then(() => {
+        if (top) scroll.scrollTop = top.offsetTop;
+      });
+    }
+  }, {passive: true});
+}
+
+test("scroll guard prevents pct < 0.01 snap-back when scrolling down or fully loaded", async t => {
+  const messages = Array.from({length: 25}, (_, index) => message({id: `m${index}`, at: index, content: `Line ${index}`}));
+  const dom = new JSDOM(`<!doctype html><section id="chat" class="flexcol"><div class="chat-scroll"><ol class="chat-log"></ol></div><form class="chat-form"></form></section>`);
+  t.after(() => dom.window.close());
+  const doc = dom.window.document;
+  const root = doc.getElementById("chat");
+  const scroll = root.querySelector(".chat-scroll");
+  const log = root.querySelector(".chat-log");
+  for (const m of messages) log.append(card(doc, m.id));
+  installScrollGeometry(doc, scroll, log);
+
+  let underlyingBatches = 0;
+  const app = {
+    async renderBatch() {
+      underlyingBatches++;
+    }
+  };
+  const lens = new ChatLens({messages: () => messages, environment: () => environment, schedule: cb => cb()});
+  const view = new LogView(lens, {root, app, context: {...viewContext(), batchSize: () => 5}});
+  attachNativeScrollHandler(scroll, log, app, 5);
+  view.connect();
+
+  scroll.scrollTop = 20;
+  scroll.dispatchEvent(new doc.defaultView.Event("scroll"));
+  await flush();
+  scroll.scrollTop = 0;
+  scroll.dispatchEvent(new doc.defaultView.Event("scroll"));
+  await flush();
+  assert.equal(underlyingBatches, 0);
+  assert.equal(scroll.scrollTop, 0);
+
+  // Scrolling downward inside the 1% threshold (23px for 2528px log) must not snap back to section offsetTop (28).
+  scroll.scrollTop = 15;
+  scroll.dispatchEvent(new doc.defaultView.Event("scroll"));
+  await flush();
+  assert.equal(underlyingBatches, 0);
+  assert.equal(scroll.scrollTop, 15);
+});
+
+test("upward scroll batches skip all-hidden batches and anchor on the first visible card", async t => {
+  const messages = [
+    notice("n1", 0),
+    message({id: "c0", at: 1, content: "Earlier visible"}),
+    notice("n2", 2),
+    notice("n3", 3),
+    notice("n4", 4),
+    message({id: "c1", at: 5, content: "Anchor card"}),
+    message({id: "c2", at: 6, content: "Later 1"}),
+    message({id: "c3", at: 7, content: "Later 2"}),
+    notice("n5", 8)
+  ];
+  const dom = new JSDOM(`<!doctype html><section id="chat" class="flexcol"><div class="chat-scroll"><ol class="chat-log"></ol></div><form class="chat-form"></form></section>`);
+  t.after(() => dom.window.close());
+  const doc = dom.window.document;
+  const root = doc.getElementById("chat");
+  const scroll = root.querySelector(".chat-scroll");
+  const log = root.querySelector(".chat-log");
+  for (const id of ["n4", "c1", "c2", "c3", "n5"]) log.append(card(doc, id));
+  const wireCard = installScrollGeometry(doc, scroll, log);
+
+  let underlyingBatches = 0;
+  const app = {
+    async renderBatch(size) {
+      underlyingBatches++;
+      const first = log.querySelector("[data-message-id]")?.dataset.messageId;
+      const end = first ? messages.findIndex(m => m.id === first) : messages.length;
+      const batch = messages.slice(Math.max(0, end - size), end).map(m => wireCard(card(doc, m.id)));
+      log.prepend(...batch);
+    }
+  };
+  const lens = new ChatLens({messages: () => messages, environment: () => environment, schedule: cb => cb()});
+  const view = new LogView(lens, {root, app, context: {...viewContext(), batchSize: () => 2}});
+  attachNativeScrollHandler(scroll, log, app, 2);
+  view.connect();
+
+  // c1 starts as the first visible card (section margin 28); n4 is collapsed & hidden (offsetTop 0).
+  const anchor = log.querySelector('[data-message-id="c1"]');
+  const initialAnchorTop = anchor.offsetTop;
+  assert.equal(initialAnchorTop, 28);
+
+  scroll.scrollTop = 40;
+  scroll.dispatchEvent(new doc.defaultView.Event("scroll"));
+  await flush();
+
+  // Scroll upward into pct < 0.01: batch 1 loads [n2, n3] (all hidden), batch 2 loads [n1, c0] (visible).
+  scroll.scrollTop = 1;
+  scroll.dispatchEvent(new doc.defaultView.Event("scroll"));
+  await flush();
+  await flush();
+
+  assert.equal(underlyingBatches, 2, "skipped all-hidden batch until visible message c0 appeared");
+  assert.equal(visibleIds(log)[0], "c0");
+  // c0 sits at y=28..128, c1 sits at y=128..228; delta = 128 - 28 = 100, so scrollTop is anchored at 101 (not snapped to 0).
+  assert.equal(scroll.scrollTop, 101);
+  assert.equal(anchor.getBoundingClientRect().top, initialAnchorTop - 1);
+});
+
+test("programmatic renderBatch stays intact, disconnect restores app, and .overflowed stays synced", async t => {
+  class FakeChatLog {
+    calls = 0;
+    async renderBatch(size) {
+      this.calls += size;
+      return `ok:${size}`;
+    }
+  }
+  const messages = [
+    message({id: "a", at: 0, content: "Alpha"}),
+    message({id: "b", at: 1, content: "Beta"}),
+    message({id: "c", at: 2, content: "Gamma"})
+  ];
+  const dom = new JSDOM(`<!doctype html><section id="chat" class="flexcol"><div class="chat-scroll"><ol class="chat-log"></ol></div><form class="chat-form"></form></section>`);
+  t.after(() => dom.window.close());
+  const doc = dom.window.document;
+  const root = doc.getElementById("chat");
+  const scroll = root.querySelector(".chat-scroll");
+  const log = root.querySelector(".chat-log");
+  for (const m of messages) log.append(card(doc, m.id));
+  installScrollGeometry(doc, scroll, log, {viewportHeight: 200, cardHeight: 100});
+
+  const app = new FakeChatLog();
+  const lens = new ChatLens({messages: () => messages, environment: () => environment, schedule: cb => cb()});
+  const view = new LogView(lens, {root, app, context: viewContext()});
+  view.connect();
+
+  assert.equal(scroll.classList.contains("overflowed"), true);
+  assert.equal(await app.renderBatch(3), "ok:3", "programmatic renderBatch resolves original return value");
+  assert.equal(app.calls, 3);
+
+  lens.update(state => {
+    state.query = "Alpha";
+  });
+  assert.equal(scroll.classList.contains("overflowed"), false, ".overflowed clears when filtered log shrinks below viewport");
+
+  lens.update(state => {
+    state.query = "";
+  });
+  assert.equal(scroll.classList.contains("overflowed"), true, ".overflowed restores when filter resets");
+
+  view.disconnect();
+  assert.equal(Object.prototype.hasOwnProperty.call(app, "renderBatch"), false);
+  assert.equal(app.renderBatch, FakeChatLog.prototype.renderBatch);
+});
+
+test("scroll guard survives per-listener microtask checkpoints and recovers if end listener is skipped", async t => {
+  const messages = Array.from({length: 25}, (_, index) => message({id: `m${index}`, at: index, content: `Line ${index}`}));
+  const dom = new JSDOM(`<!doctype html><section id="chat" class="flexcol"><div class="chat-scroll"><ol class="chat-log"></ol></div><form class="chat-form"></form></section>`);
+  t.after(() => dom.window.close());
+  const doc = dom.window.document;
+  const root = doc.getElementById("chat");
+  const scroll = root.querySelector(".chat-scroll");
+  const log = root.querySelector(".chat-log");
+  for (const m of messages) log.append(card(doc, m.id));
+  installScrollGeometry(doc, scroll, log);
+
+  /** @type {EventListener[]} */
+  const rootCapture = [];
+  /** @type {EventListener[]} */
+  const scrollTarget = [];
+  const origRootAdd = root.addEventListener.bind(root);
+  const origScrollAdd = scroll.addEventListener.bind(scroll);
+  root.addEventListener = (type, fn, opts) => {
+    const capture = typeof opts === "boolean" ? opts : Boolean(opts?.capture);
+    if ((type === "scroll") && capture && (typeof fn === "function")) rootCapture.push(fn);
+    return origRootAdd(type, fn, opts);
+  };
+  scroll.addEventListener = (type, fn, opts) => {
+    const capture = typeof opts === "boolean" ? opts : Boolean(opts?.capture);
+    if ((type === "scroll") && !capture && (typeof fn === "function")) scrollTarget.push(fn);
+    return origScrollAdd(type, fn, opts);
+  };
+
+  let underlyingBatches = 0;
+  const app = {
+    async renderBatch(size) {
+      underlyingBatches++;
+      return `ok:${size}`;
+    }
+  };
+  const lens = new ChatLens({messages: () => messages, environment: () => environment, schedule: cb => cb()});
+  const view = new LogView(lens, {root, app, context: {...viewContext(), batchSize: () => 5}});
+  attachNativeScrollHandler(scroll, log, app, 5);
+  view.connect();
+  assert.equal(rootCapture.length, 1);
+  assert.equal(scrollTarget.length, 2);
+
+  const drainMicrotasks = async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+  const dispatchWithPerListenerCheckpoints = async ({skipEnd = false} = {}) => {
+    const startEvent = /** @type {Event} */ ({type: "scroll", target: scroll, currentTarget: root});
+    for (const fn of rootCapture) {
+      fn.call(root, startEvent);
+      await drainMicrotasks();
+    }
+    const targetEvent = /** @type {Event} */ ({type: "scroll", target: scroll, currentTarget: scroll});
+    const targets = skipEnd ? scrollTarget.slice(0, -1) : scrollTarget;
+    for (const fn of targets) {
+      fn.call(scroll, targetEvent);
+      await drainMicrotasks();
+    }
+  };
+
+  scroll.scrollTop = 0;
+  await dispatchWithPerListenerCheckpoints();
+  scroll.scrollTop = 15;
+  await dispatchWithPerListenerCheckpoints();
+  assert.equal(underlyingBatches, 0, "guard must survive microtask checkpoint between #onScrollStart and #onScrollLog");
+  assert.equal(scroll.scrollTop, 15, "downward scroll inside pct < 0.01 must not snap back");
+
+  assert.equal(await app.renderBatch(3), "ok:3", "#onScrollEnd synchronously clears scroll dispatch before any macrotask");
+  assert.equal(underlyingBatches, 1);
+
+  scroll.scrollTop = 10;
+  await dispatchWithPerListenerCheckpoints({skipEnd: true});
+  assert.equal(underlyingBatches, 1);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(await app.renderBatch(4), "ok:4", "macrotask safety net clears dispatch when #onScrollEnd is skipped");
+  assert.equal(underlyingBatches, 2);
 });

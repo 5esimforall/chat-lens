@@ -207,6 +207,18 @@ body.theme-light .chat-lens-details-dialog.theme-dark,
   padding-top: 0;
 }
 
+/* Keep pointer/wheel events inside the expanded Chat tab so gaps or short filtered logs never pierce to #board. */
+#sidebar-content.expanded #chat:has(> .chat-lens-bar),
+#sidebar-content.expanded #chat:has(> .chat-lens-bar) > .chat-scroll {
+  pointer-events: auto;
+}
+
+#chat:has(> .chat-lens-bar) > .chat-scroll,
+#chat-popout:has(.chat-lens-bar) .chat-scroll {
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+
 .chat-lens-bar[hidden],
 .chat-lens-bar [hidden] {
   display: none !important;

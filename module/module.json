@@ -2,7 +2,7 @@
   "id": "chat-lens",
   "title": "Chat Lens · 消息透镜",
   "description": "Make the chat log observable: label each message's kind, audience, and time; merge repeated notices; filter, search, and inspect messages.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "compatibility": {
     "minimum": "13",
     "verified": "13.351",

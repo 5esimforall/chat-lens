@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {JSDOM} from "jsdom";
 import {ChatLens} from "../module/scripts/controller.mjs";
 import {LOAD_IDLE_LIMIT, LogView} from "../module/scripts/view.mjs";
@@ -428,4 +429,18 @@ test("peerJumpActions probes active modules safely and never exposes rule-lens o
     ["event-trace", {messageId: "r1"}],
     ["runtime-monitor", {moduleId: "midi-qol"}]
   ]);
+});
+
+test("filter bar CSS stretches across docked #chat and aligns flush at the top", () => {
+  const css = readFileSync(new URL("../module/styles/chat-lens.css", import.meta.url), "utf8");
+  const barBlock = css.match(/^\.chat-lens-bar\s*\{([^}]+)\}/m)?.[1] ?? "";
+  assert.match(barBlock, /align-self:\s*stretch;/);
+  assert.match(barBlock, /width:\s*100%;/);
+  assert.match(barBlock, /box-sizing:\s*border-box;/);
+
+  const chatOverrideBlock = css.match(/#sidebar-content\s+#chat:has\(>\s*\.chat-lens-bar\)\s*\{([^}]+)\}/)?.[1] ?? "";
+  assert.match(chatOverrideBlock, /padding-top:\s*0;/);
+
+  const checkboxBlock = css.match(/^\.chat-lens-exclude-checkbox\s*\{([^}]+)\}/m)?.[1] ?? "";
+  assert.match(checkboxBlock, /--checkbox-size:\s*14px;/);
 });

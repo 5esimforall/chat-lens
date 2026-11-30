@@ -187,16 +187,24 @@ body.theme-light .chat-lens-details-dialog.theme-dark,
 
 .chat-lens-bar {
   flex: none;
+  align-self: stretch;
+  width: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 5px 8px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--cl-border);
   background: var(--cl-bg);
   color: var(--cl-text);
   font-size: var(--font-size-12, 12px);
   /* The interface layer passes pointer events through unless a region opts in, as the chat scroll does. */
   pointer-events: auto;
+}
+
+/* Docked #chat sets `padding: 4px 0` and `align-items: flex-end`; clear top padding so the bar sits flush. */
+#sidebar-content #chat:has(> .chat-lens-bar) {
+  padding-top: 0;
 }
 
 .chat-lens-bar[hidden],
@@ -216,6 +224,8 @@ body.theme-light .chat-lens-details-dialog.theme-dark,
   display: flex;
   align-items: center;
   gap: 4px;
+  width: 100%;
+  min-width: 0;
 }
 
 .chat-lens-search-wrap {
@@ -393,8 +403,10 @@ body.theme-light .chat-lens-details-dialog.theme-dark,
 }
 
 .chat-lens-exclude-checkbox {
-  width: 13px;
-  height: 13px;
+  --checkbox-size: 14px;
+  flex: none;
+  width: var(--checkbox-size);
+  height: var(--checkbox-size);
   margin: 0;
   accent-color: var(--cl-accent);
   cursor: var(--cursor-pointer, pointer);

@@ -14,6 +14,7 @@ Chat Lens 只拥有呈现层。以下约束决定了“只加属性和子元素�
 | 卡片会被整体替换 | `#rerenderMessage` 用新元素 `replaceWith` 旧卡片，只保留 `hidden` 与透明度 | 用 `MutationObserver` 观察 `.chat-log` 的子节点变化，重新装饰新卡片 |
 | 卡片背景占用伪元素 | dnd5e 卡片的 `::before` 以绝对定位覆盖整张卡片，头部与正文用 `position: relative` 叠在其上 | 元信息行同样相对定位；分段标签使用独立元素，不占用伪元素 |
 | 界面层默认穿透指针 | 右侧栏容器 `pointer-events: none`，可交互区域单独开启 | 筛选栏显式设置 `pointer-events: auto` |
+| 停靠聊天标签右对齐并带上下内边距 | `#sidebar-content #chat` 使用 `align-items: flex-end; width: 100%; padding: 4px 0;` 以为左侧 RTL 滚动条预留空间 | `.chat-lens-bar` 显式设置 `align-self: stretch; width: 100%; box-sizing: border-box;`，并通过 `#sidebar-content #chat:has(> .chat-lens-bar)` 清除停靠栏顶部 `4px` 内边距 |
 | 弹出窗口结构不同 | 弹出的 `ChatLog` 把 `.chat-scroll` 包在 `.window-content` 中 | 筛选栏插在 `.chat-scroll` 之前，而非应用根元素的直接子级 |
 | 应用委托点击 `data-action` | `ApplicationV2` 在根元素上分发 `[data-action]` 点击 | 本模组控件使用 `data-lens-*` 属性；重复计数按钮的点击在日志列表上处理并停止冒泡 |
 | 提醒集中在一个公开方法 | `ChatLog#notify` 同时负责通知卡片、标签提示点和提示音 | 唯一的行为拦截：包装侧栏实例的 `notify`，跳过重复通知 |

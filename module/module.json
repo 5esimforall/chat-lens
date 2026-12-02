@@ -2,22 +2,56 @@
   "id": "chat-lens",
   "title": "Chat Lens · 消息透镜",
   "description": "Make the chat log observable: label each message's kind, audience, and time; merge repeated notices; filter, search, and inspect messages.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "compatibility": {
     "minimum": "13",
     "verified": "13.351",
     "maximum": "13"
   },
   "authors": [
-    {"name": "Chat Lens Contributors"}
+    {
+      "name": "5esimforall",
+      "url": "https://github.com/5esimforall"
+    }
   ],
-  "esmodules": ["scripts/main.mjs"],
-  "styles": ["styles/chat-lens.css"],
+  "url": "https://github.com/5esimforall/chat-lens",
+  "license": "https://github.com/5esimforall/chat-lens/blob/main/LICENSE",
+  "readme": "https://github.com/5esimforall/chat-lens/blob/main/README.md",
+  "bugs": "https://github.com/5esimforall/chat-lens/issues",
+  "changelog": "https://github.com/5esimforall/chat-lens/releases",
+  "manifest": "https://github.com/5esimforall/chat-lens/releases/latest/download/module.json",
+  "download": "https://github.com/5esimforall/chat-lens/releases/download/v0.2.2/chat-lens-v0.2.2.zip",
+  "esmodules": [
+    "scripts/main.mjs"
+  ],
+  "styles": [
+    "styles/chat-lens.css"
+  ],
   "languages": [
-    {"lang": "en", "name": "English", "path": "lang/en.json"},
-    {"lang": "cn", "name": "简体中文", "path": "lang/cn.json"},
-    {"lang": "zh", "name": "中文", "path": "lang/cn.json"},
-    {"lang": "zh-CN", "name": "简体中文（zh-CN）", "path": "lang/cn.json"},
-    {"lang": "zh-Hans", "name": "简体中文（zh-Hans）", "path": "lang/cn.json"}
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    },
+    {
+      "lang": "cn",
+      "name": "简体中文",
+      "path": "lang/cn.json"
+    },
+    {
+      "lang": "zh",
+      "name": "中文",
+      "path": "lang/cn.json"
+    },
+    {
+      "lang": "zh-CN",
+      "name": "简体中文（zh-CN）",
+      "path": "lang/cn.json"
+    },
+    {
+      "lang": "zh-Hans",
+      "name": "简体中文（zh-Hans）",
+      "path": "lang/cn.json"
+    }
   ]
 }

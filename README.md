@@ -18,12 +18,12 @@
 在项目目录运行：
 
 ```sh
-npm ci
-npm test
-npm run check
+pnpm install --frozen-lockfile
+pnpm test
+pnpm run check
 ```
 
-`npm test` 运行纯逻辑测试与 jsdom 夹具；`npm run check` 检查中英本地化键覆盖、未使用的键、脚本语法与 `tsc --noEmit` 类型检查。
+`pnpm test` 运行纯逻辑测试与 jsdom 夹具；`pnpm run check` 检查中英本地化键覆盖、未使用的键、脚本语法与 `tsc --noEmit` 类型检查。
 
 界面变更在隔离的 Foundry V13 实例中验证。从工作区根目录运行下列命令，把 `my-test-world` 换成测试世界 id：
 
@@ -36,7 +36,7 @@ node tools/fvtt-dev.mjs --link chat-lens --world my-test-world
 ## 打包与部署
 
 ```sh
-npm run package
+pnpm run package
 ```
 
 该命令需要 `zip`，输出 `dist/chat-lens-v<version>.zip`。压缩包顶层为 `chat-lens/`，只包含可安装的模组文件。

@@ -28,7 +28,7 @@ pnpm run check
 界面变更在隔离的 Foundry V13 实例中验证。从工作区根目录运行下列命令，把 `my-test-world` 换成测试世界 id：
 
 ```sh
-node tools/fvtt-dev.mjs --link chat-lens --world my-test-world
+node fvtt/tools/fvtt-dev.mjs --link chat-lens --world my-test-world
 ```
 
 实机重点检查侧栏与弹出窗口的筛选栏、卡片元信息与分段、重复通知的合并与展开、侧栏收起时的通知卡片、右键菜单中的消息详情，以及 GM 与玩家视角下私密掷骰的隐藏。dnd5e 与 midi-qol 会替换聊天卡片和聊天记录类，验证世界应启用它们。结束后恢复测试视口。

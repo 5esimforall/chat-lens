@@ -24,7 +24,7 @@ Chat Lens 只拥有呈现层。以下约束决定了“只加属性和子元素�
 ## 2. 目录结构
 
 ```
-projects/chat-lens/
+fvtt/chat-lens/
   AGENTS.md  DESIGN.md  README.md  package.json
   docs/implementation.md
   module/
